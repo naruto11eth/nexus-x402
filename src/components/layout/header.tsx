@@ -1,0 +1,113 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { ConnectButton } from '@rainbow-me/rainbowkit';
+import { useAccount, useBalance } from 'wagmi';
+import { formatUnits } from 'viem';
+
+const NAV_ITEMS = [
+  { href: '/', label: 'Home' },
+  { href: '/cross-chain', label: 'Cross-Chain' },
+  { href: '/protected', label: 'Protected' },
+  { href: '/advanced', label: 'Advanced' },
+];
+
+function WalletBalance() {
+  const { address, chain } = useAccount();
+  const { data: balance, isLoading } = useBalance({
+    address,
+  });
+
+  if (!address) return null;
+  if (isLoading) return <span className="text-gray-400 text-sm">...</span>;
+  if (!balance) return null;
+
+  const formatted = parseFloat(formatUnits(balance.value, balance.decimals)).toFixed(4);
+  return (
+    <span className="text-white text-sm font-medium">
+      {formatted} {balance.symbol}
+    </span>
+  );
+}
+
+export function Header() {
+  const pathname = usePathname();
+
+  return (
+    <header className="sticky top-0 z-50 w-full border-b border-gray-800 bg-gray-950/80 backdrop-blur-lg">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="flex h-16 items-center justify-between">
+          {/* Logo */}
+          <div className="flex items-center gap-8">
+            <Link href="/" className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-green-400 to-green-600 flex items-center justify-center">
+                <span className="text-white font-bold text-sm">N</span>
+              </div>
+              <span className="text-lg font-bold text-white">Nexus x402</span>
+            </Link>
+
+            {/* Navigation */}
+            <nav className="hidden md:flex items-center gap-1">
+              {NAV_ITEMS.map((item) => {
+                const isActive = pathname === item.href;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                      isActive
+                        ? 'bg-green-600/20 text-green-400'
+                        : 'text-gray-400 hover:text-white hover:bg-gray-800'
+                    }`}
+                  >
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+
+          {/* Wallet Connect */}
+          <div className="flex items-center gap-4">
+            <div className="hidden sm:flex items-center gap-2 px-3 py-1 bg-gray-800 rounded-full text-xs text-gray-400">
+              <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+              {process.env.NEXT_PUBLIC_NETWORK === 'mainnet' ? 'Mainnet' : 'Testnet'}
+            </div>
+            <div className="hidden sm:block">
+              <WalletBalance />
+            </div>
+            <ConnectButton
+              chainStatus="icon"
+              accountStatus={{
+                smallScreen: 'avatar',
+                largeScreen: 'full',
+              }}
+              showBalance={false}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Mobile Navigation */}
+      <nav className="md:hidden flex items-center gap-1 px-4 pb-3 overflow-x-auto">
+        {NAV_ITEMS.map((item) => {
+          const isActive = pathname === item.href;
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`px-3 py-1.5 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
+                isActive
+                  ? 'bg-green-600/20 text-green-400'
+                  : 'text-gray-400 hover:text-white hover:bg-gray-800'
+              }`}
+            >
+              {item.label}
+            </Link>
+          );
+        })}
+      </nav>
+    </header>
+  );
+}
