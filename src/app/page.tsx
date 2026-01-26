@@ -96,24 +96,6 @@ export default function Home() {
               Built for the next generation of web3 applications and AI agents.
             </p>
 
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-              {isConnected ? (
-                <Link
-                  href="/cross-chain"
-                  className="px-8 py-4 bg-green-600 hover:bg-green-500 text-white font-semibold rounded-xl transition-colors text-lg"
-                >
-                  Launch Demo
-                </Link>
-              ) : (
-                <ConnectButton label="Connect Wallet to Start" />
-              )}
-              <Link
-                href="/advanced"
-                className="px-8 py-4 bg-gray-800 hover:bg-gray-700 text-white font-semibold rounded-xl transition-colors text-lg border border-gray-700"
-              >
-                View Integration Guide
-              </Link>
-            </div>
           </div>
         </div>
       </section>

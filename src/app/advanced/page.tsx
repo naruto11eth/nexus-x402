@@ -252,7 +252,7 @@ export default function AdvancedPage() {
         {/* Resources */}
         <div className="mt-12 grid md:grid-cols-2 lg:grid-cols-3 gap-6">
           <a
-            href="https://docs.availproject.org/nexus/nexus-quickstart/nexus-core"
+            href="https://docs.availproject.org/nexus/introduction-to-nexus"
             target="_blank"
             rel="noopener noreferrer"
             className="group p-6 bg-gray-900 rounded-xl border border-gray-800 hover:border-gray-600 transition-all"
