@@ -1,13 +1,45 @@
 'use client';
 
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useState, useEffect } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { WagmiProvider } from 'wagmi';
+import { WagmiProvider, useAccount } from 'wagmi';
 import { RainbowKitProvider, darkTheme } from '@rainbow-me/rainbowkit';
 import { config } from '@/config/wagmi';
 import { NexusProvider } from './nexus-provider';
+import ElementsNexusProvider, { useNexus as useElementsNexus } from '@/components/nexus/NexusProvider';
+import type { EthereumProvider } from '@avail-project/nexus-core';
 
 import '@rainbow-me/rainbowkit/styles.css';
+
+const nexusNetwork = process.env.NEXT_PUBLIC_NETWORK === 'mainnet' ? 'mainnet' : 'testnet';
+
+/**
+ * Auto-initializes the Elements NexusProvider when a wallet connects.
+ */
+function InitNexusOnConnect({ children }: { children: ReactNode }) {
+  const { connector, isConnected } = useAccount();
+  const { handleInit, loading } = useElementsNexus();
+
+  useEffect(() => {
+    if (!isConnected || !connector || loading) return;
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const provider = await connector.getProvider() as EthereumProvider;
+        if (!cancelled) {
+          await handleInit(provider);
+        }
+      } catch (err) {
+        console.error('[Elements NexusProvider] init failed:', err);
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [isConnected, connector]);
+
+  return <>{children}</>;
+}
 
 interface Web3ProviderProps {
   children: ReactNode;
@@ -39,7 +71,13 @@ export function Web3Provider({ children }: Web3ProviderProps) {
           })}
           modalSize="compact"
         >
-          <NexusProvider>{children}</NexusProvider>
+          <NexusProvider>
+            <ElementsNexusProvider config={{ network: nexusNetwork as 'mainnet' | 'testnet', debug: true }}>
+              <InitNexusOnConnect>
+                {children}
+              </InitNexusOnConnect>
+            </ElementsNexusProvider>
+          </NexusProvider>
         </RainbowKitProvider>
       </QueryClientProvider>
     </WagmiProvider>
