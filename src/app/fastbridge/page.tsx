@@ -1,0 +1,442 @@
+'use client';
+
+import { useState, useCallback, useMemo } from 'react';
+import { useAccount } from 'wagmi';
+import { ConnectButton } from '@rainbow-me/rainbowkit';
+import FastBridge from '@/components/fast-bridge/fast-bridge';
+import { useNexus } from '@/components/nexus/NexusProvider';
+import { useX402Payment } from '@/hooks/use-x402-payment';
+
+const AMOUNT_PRESETS = ['0.01', '0.1', '1', '1.1', '10'] as const;
+
+interface NetworkOption {
+  id: number;
+  name: string;
+  network: string;
+}
+
+const NETWORK_OPTIONS: NetworkOption[] = [
+  { id: 84532, name: 'Base Sepolia', network: 'base-sepolia' },
+  { id: 11155420, name: 'OP Sepolia', network: 'optimism-sepolia' },
+];
+
+type FlowPhase =
+  | 'checking'
+  | 'sufficient'
+  | 'insufficient'
+  | 'bridging'
+  | 'ready_to_pay'
+  | 'paying'
+  | 'success'
+  | 'error';
+
+export default function FastBridgePage() {
+  const { address, isConnected } = useAccount();
+  const { nexusSDK, bridgableBalance, loading: nexusLoading } = useNexus();
+  const { signAndVerifyPayment, status: paymentStatus, error: paymentError, reset: resetPayment } = useX402Payment();
+
+  const [paymentAmount, setPaymentAmount] = useState('0.01');
+  const [selectedNetwork, setSelectedNetwork] = useState(NETWORK_OPTIONS[0]);
+  const [phase, setPhase] = useState<FlowPhase>('checking');
+  const [flowError, setFlowError] = useState<string | null>(null);
+  const [paymentResult, setPaymentResult] = useState<{ success: boolean; paymentHeader?: string } | null>(null);
+
+  // Get USDC balance on selected chain from Elements NexusProvider's bridgableBalance
+  const chainUSDC = useMemo(() => {
+    if (!bridgableBalance) return null;
+    const usdc = bridgableBalance.find((b) => b.symbol === 'USDC');
+    if (!usdc) return '0';
+    const chainBal = usdc.breakdown?.find(
+      (bd) => bd.chain?.id === selectedNetwork.id
+    );
+    return chainBal?.balance ?? '0';
+  }, [bridgableBalance, selectedNetwork.id]);
+
+  const totalUSDC = useMemo(() => {
+    if (!bridgableBalance) return '0';
+    const usdc = bridgableBalance.find((b) => b.symbol === 'USDC');
+    return usdc?.balance ?? '0';
+  }, [bridgableBalance]);
+
+  const hasEnoughOnChain = chainUSDC !== null && parseFloat(chainUSDC) >= parseFloat(paymentAmount);
+  const hasEnoughAnywhere = parseFloat(totalUSDC) >= parseFloat(paymentAmount);
+
+  const displayPhase = useMemo((): FlowPhase => {
+    if (phase === 'paying' || phase === 'success' || phase === 'error' || phase === 'bridging' || phase === 'ready_to_pay') {
+      return phase;
+    }
+    if (nexusLoading || !chainUSDC) return 'checking';
+    if (hasEnoughOnChain) return 'sufficient';
+    return 'insufficient';
+  }, [phase, nexusLoading, chainUSDC, hasEnoughOnChain]);
+
+  const executePayment = useCallback(async () => {
+    setPhase('paying');
+    setFlowError(null);
+    try {
+      const result = await signAndVerifyPayment({
+        amount: paymentAmount,
+        network: selectedNetwork.network,
+        resource: 'https://demo.nexus-x402.com/fastbridge-access',
+        description: `FastBridge demo x402 payment (${paymentAmount} USDC)`,
+      });
+
+      if (result.success) {
+        setPhase('success');
+        setPaymentResult(result);
+      } else {
+        setPhase('error');
+        setFlowError(result.error || 'Payment verification failed');
+      }
+    } catch (err) {
+      setPhase('error');
+      setFlowError(err instanceof Error ? err.message : 'Payment failed');
+    }
+  }, [signAndVerifyPayment, paymentAmount, selectedNetwork.network]);
+
+  const handleBridgeComplete = useCallback(() => {
+    setPhase('ready_to_pay');
+  }, []);
+
+  const handleBridgeError = useCallback((message: string) => {
+    setPhase('error');
+    setFlowError(message);
+  }, []);
+
+  const handleReset = useCallback(() => {
+    setPhase('checking');
+    setFlowError(null);
+    setPaymentResult(null);
+    resetPayment();
+  }, [resetPayment]);
+
+  return (
+    <div className="min-h-screen">
+      {/* Header */}
+      <section className="relative overflow-hidden">
+        <div className="absolute inset-0 bg-gradient-to-br from-orange-500/10 via-transparent to-green-500/10" />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_20%,rgba(249,115,22,0.15),transparent_50%)]" />
+        <div className="relative max-w-4xl mx-auto px-4 py-12 md:py-16">
+          <div className="text-center">
+            <div className="inline-flex items-center gap-2 px-4 py-2 bg-orange-500/10 rounded-full border border-orange-500/20 mb-6">
+              <div className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
+              <span className="text-sm text-orange-400 font-medium">Nexus Elements + x402</span>
+            </div>
+            <h1 className="text-3xl md:text-5xl font-bold text-white mb-4 tracking-tight">
+              Pay from Any Chain
+            </h1>
+            <p className="text-lg text-gray-400 max-w-xl mx-auto">
+              x402 payment on any supported chain &mdash; don&apos;t have USDC there? Nexus FastBridge
+              brings it from wherever you have it.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Main Content */}
+      <section className="py-8">
+        <div className="max-w-4xl mx-auto px-4">
+          {!isConnected ? (
+            <div className="max-w-md mx-auto p-8 bg-gray-900 rounded-xl border border-gray-800 text-center">
+              <p className="text-gray-400 mb-4">Connect your wallet to get started</p>
+              <ConnectButton />
+            </div>
+          ) : (
+            <div className="grid lg:grid-cols-5 gap-8">
+              {/* Left: Payment Intent (2 cols) */}
+              <div className="lg:col-span-2 space-y-6">
+                <div className="p-6 bg-gray-900 rounded-xl border border-gray-800">
+                  <h2 className="text-lg font-semibold text-white mb-4">x402 Payment</h2>
+
+                  {/* Network selector */}
+                  <div className="mb-4">
+                    <label className="text-xs text-gray-500 mb-1.5 block">Network</label>
+                    <div className="flex gap-2">
+                      {NETWORK_OPTIONS.map((net) => (
+                        <button
+                          key={net.id}
+                          onClick={() => {
+                            setSelectedNetwork(net);
+                            if (phase !== 'paying' && phase !== 'success') setPhase('checking');
+                          }}
+                          className={`flex-1 px-3 py-2 text-sm rounded-lg border transition-colors ${
+                            selectedNetwork.id === net.id
+                              ? 'border-green-500/50 bg-green-500/10 text-green-400'
+                              : 'border-gray-700 bg-gray-800 text-gray-400 hover:border-gray-600'
+                          }`}
+                        >
+                          {net.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Amount selector */}
+                  <div className="mb-4">
+                    <label className="text-xs text-gray-500 mb-1.5 block">Amount (USDC)</label>
+                    <div className="flex flex-wrap gap-2">
+                      {AMOUNT_PRESETS.map((amt) => (
+                        <button
+                          key={amt}
+                          onClick={() => {
+                            setPaymentAmount(amt);
+                            if (phase !== 'paying' && phase !== 'success') setPhase('checking');
+                          }}
+                          className={`px-3 py-1.5 text-sm rounded-lg border transition-colors ${
+                            paymentAmount === amt
+                              ? 'border-green-500/50 bg-green-500/10 text-green-400'
+                              : 'border-gray-700 bg-gray-800 text-gray-400 hover:border-gray-600'
+                          }`}
+                        >
+                          {amt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Summary row */}
+                  <div className="flex items-baseline justify-between mb-4 px-1">
+                    <span className="text-sm text-gray-400">Pay</span>
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-xl font-bold text-white">{paymentAmount}</span>
+                      <span className="text-sm text-gray-400">USDC</span>
+                      <span className="text-xs text-gray-600">on {selectedNetwork.name}</span>
+                    </div>
+                  </div>
+
+                  {/* Balance Status */}
+                  <div className={`p-3 rounded-lg border mb-4 ${
+                    displayPhase === 'checking' ? 'border-gray-700' :
+                    displayPhase === 'sufficient' || displayPhase === 'ready_to_pay' ? 'border-green-500/30 bg-green-500/5' :
+                    displayPhase === 'insufficient' ? 'border-orange-500/30 bg-orange-500/5' :
+                    'border-gray-700'
+                  }`}>
+                    {displayPhase === 'checking' ? (
+                      <div className="flex items-center gap-2 text-gray-400 text-sm">
+                        <div className="w-3 h-3 border-2 border-gray-500 border-t-green-500 rounded-full animate-spin" />
+                        Checking USDC on {selectedNetwork.name}...
+                      </div>
+                    ) : displayPhase === 'sufficient' || displayPhase === 'ready_to_pay' ? (
+                      <div className="text-sm">
+                        <div className="flex items-center gap-2 text-green-400 mb-0.5">
+                          <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                          </svg>
+                          {chainUSDC} USDC on {selectedNetwork.name}
+                        </div>
+                        <p className="text-gray-500 text-xs pl-6">Ready to pay</p>
+                      </div>
+                    ) : displayPhase === 'insufficient' ? (
+                      <div className="text-sm">
+                        <div className="flex items-center gap-2 text-orange-400 mb-0.5">
+                          <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                          </svg>
+                          {chainUSDC} USDC on {selectedNetwork.name}
+                        </div>
+                        <p className="text-gray-500 text-xs pl-6">
+                          {hasEnoughAnywhere
+                            ? `${totalUSDC} USDC total across chains — bridge first`
+                            : 'Insufficient USDC on any chain'}
+                        </p>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {/* Actions */}
+                  {(displayPhase === 'sufficient' || displayPhase === 'ready_to_pay') && (
+                    <button
+                      onClick={executePayment}
+                      className="w-full py-3 bg-green-600 hover:bg-green-500 text-white font-semibold rounded-lg transition-colors"
+                    >
+                      Pay {paymentAmount} USDC via x402
+                    </button>
+                  )}
+
+                  {displayPhase === 'paying' && (
+                    <div className="flex items-center justify-center gap-2 py-3 text-blue-400">
+                      <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
+                      <span className="text-sm">
+                        {paymentStatus === 'signing' ? 'Sign in wallet...' :
+                         paymentStatus === 'verifying' ? 'Verifying with Meridian...' :
+                         'Processing...'}
+                      </span>
+                    </div>
+                  )}
+
+                  {displayPhase === 'success' && (
+                    <div className="p-3 bg-green-500/10 border border-green-500/20 rounded-lg">
+                      <div className="flex items-center gap-2 text-green-400 mb-1">
+                        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                        </svg>
+                        <span className="font-medium">Payment Complete</span>
+                      </div>
+                      <p className="text-sm text-gray-400">x402 payment verified successfully.</p>
+                      {paymentResult?.paymentHeader && (
+                        <p className="text-xs text-gray-500 mt-2 font-mono truncate">
+                          Header: {paymentResult.paymentHeader.slice(0, 40)}...
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {displayPhase === 'error' && (
+                    <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-lg">
+                      <div className="flex items-center gap-2 text-red-400 mb-1">
+                        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                        <span className="font-medium">Error</span>
+                      </div>
+                      <p className="text-sm text-red-300">{flowError || paymentError}</p>
+                    </div>
+                  )}
+
+                  {(displayPhase === 'success' || displayPhase === 'error') && (
+                    <button
+                      onClick={handleReset}
+                      className="mt-3 w-full text-sm text-gray-400 hover:text-white transition-colors underline"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+
+                {/* Flow Steps */}
+                <div className="p-4 bg-gray-900/50 rounded-lg border border-gray-800/50">
+                  <h3 className="text-sm font-medium text-gray-300 mb-3">Flow</h3>
+                  <div className="space-y-3">
+                    <FlowStep
+                      step={1}
+                      label={`Check balance on ${selectedNetwork.name}`}
+                      status={displayPhase === 'checking' ? 'active' : 'done'}
+                    />
+                    <FlowStep
+                      step={2}
+                      label={hasEnoughOnChain ? 'Funds available (skip bridge)' : 'Bridge USDC via FastBridge'}
+                      status={
+                        displayPhase === 'insufficient' || displayPhase === 'bridging' ? 'active' :
+                        displayPhase === 'sufficient' ? 'skipped' :
+                        displayPhase === 'ready_to_pay' || displayPhase === 'paying' || displayPhase === 'success' ? 'done' :
+                        displayPhase === 'error' && flowError ? 'error' :
+                        'pending'
+                      }
+                    />
+                    <FlowStep
+                      step={3}
+                      label={`Sign x402 payment (${paymentAmount} USDC)`}
+                      status={
+                        displayPhase === 'paying' ? 'active' :
+                        displayPhase === 'success' ? 'done' :
+                        displayPhase === 'error' && paymentError ? 'error' :
+                        'pending'
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: FastBridge (3 cols) */}
+              <div className="lg:col-span-3 space-y-6">
+                <div className={`bg-gray-900 rounded-xl border border-gray-800 p-6 ${displayPhase === 'sufficient' ? 'opacity-50 pointer-events-none' : ''}`}>
+                  <h2 className="text-lg font-semibold text-white mb-4">
+                    {displayPhase === 'insufficient' || displayPhase === 'bridging'
+                      ? `Bridge USDC to ${selectedNetwork.name}`
+                      : displayPhase === 'sufficient'
+                        ? 'FastBridge (not needed)'
+                        : 'FastBridge'}
+                  </h2>
+
+                  {!nexusSDK ? (
+                    <div className="py-8 text-center">
+                      <div className="flex items-center justify-center gap-2 text-gray-400">
+                        <div className="w-4 h-4 border-2 border-gray-500 border-t-green-500 rounded-full animate-spin" />
+                        <span>Initializing Nexus SDK...</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <FastBridge
+                      key={selectedNetwork.id}
+                      connectedAddress={address!}
+                      prefill={{
+                        token: 'USDC' as never,
+                        chainId: selectedNetwork.id as never,
+                      }}
+                      onStart={() => setPhase('bridging')}
+                      onComplete={handleBridgeComplete}
+                      onError={handleBridgeError}
+                    />
+                  )}
+                </div>
+
+                {displayPhase === 'ready_to_pay' && (
+                  <div className="p-4 bg-green-500/10 border border-green-500/20 rounded-lg text-center">
+                    <p className="text-green-400 font-medium mb-2">Bridge complete — funds are on {selectedNetwork.name}</p>
+                    <button
+                      onClick={executePayment}
+                      className="px-6 py-2 bg-green-600 hover:bg-green-500 text-white font-semibold rounded-lg transition-colors"
+                    >
+                      Pay {paymentAmount} USDC via x402
+                    </button>
+                  </div>
+                )}
+
+                {/* Explainer */}
+                <div className="p-4 bg-gray-900/50 rounded-lg border border-gray-800/50">
+                  <h3 className="text-sm font-medium text-gray-300 mb-2">How it works</h3>
+                  <ol className="text-xs text-gray-500 space-y-1.5 list-decimal list-inside">
+                    <li>x402 requires {paymentAmount} USDC on {selectedNetwork.name}</li>
+                    <li>If you don&apos;t have it there, FastBridge aggregates USDC from all your chains</li>
+                    <li>One-click bridge moves the exact amount to {selectedNetwork.name}</li>
+                    <li>Then you sign a gasless EIP-3009 authorization for x402</li>
+                    <li>Meridian verifies the payment off-chain &mdash; done</li>
+                  </ol>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function FlowStep({ step, label, status }: {
+  step: number;
+  label: string;
+  status: 'pending' | 'active' | 'done' | 'skipped' | 'error';
+}) {
+  return (
+    <div className="flex items-center gap-3">
+      <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+        status === 'done' ? 'bg-green-500/20 text-green-400' :
+        status === 'active' ? 'bg-blue-500/20 text-blue-400' :
+        status === 'skipped' ? 'bg-gray-700/50 text-gray-500' :
+        status === 'error' ? 'bg-red-500/20 text-red-400' :
+        'bg-gray-800 text-gray-500'
+      }`}>
+        {status === 'done' ? (
+          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+          </svg>
+        ) : status === 'active' ? (
+          <div className="w-3 h-3 border-2 border-blue-400 border-t-transparent rounded-full animate-spin" />
+        ) : status === 'skipped' ? (
+          <span className="text-xs">&mdash;</span>
+        ) : (
+          step
+        )}
+      </div>
+      <span className={`text-sm ${
+        status === 'done' ? 'text-green-400' :
+        status === 'active' ? 'text-white' :
+        status === 'skipped' ? 'text-gray-600 line-through' :
+        status === 'error' ? 'text-red-400' :
+        'text-gray-500'
+      }`}>
+        {label}
+      </span>
+    </div>
+  );
+}
