@@ -9,6 +9,7 @@ import { formatUnits } from 'viem';
 const NAV_ITEMS = [
   { href: '/', label: 'Home' },
   { href: '/cross-chain', label: 'Cross-Chain' },
+  { href: '/fastbridge', label: 'FastBridge' },
   { href: '/protected', label: 'Protected' },
   { href: '/advanced', label: 'Advanced' },
 ];

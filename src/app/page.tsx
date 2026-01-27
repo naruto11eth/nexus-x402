@@ -52,6 +52,13 @@ const DEMO_PAGES = [
     color: 'green',
   },
   {
+    title: 'FastBridge Demo',
+    description: 'Bridge via Nexus Elements FastBridge UI, then auto-trigger an x402 payment.',
+    href: '/fastbridge',
+    badge: 'Elements',
+    color: 'orange',
+  },
+  {
     title: 'Protected Content',
     description: 'Experience x402 payment walls. Pay $0.01 to access protected content.',
     href: '/protected',
@@ -134,7 +141,7 @@ export default function Home() {
             Experience cross-chain payments, x402 payment walls, and see the integration code.
           </p>
 
-          <div className="grid md:grid-cols-3 gap-6">
+          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
             {DEMO_PAGES.map((page) => (
               <Link
                 key={page.href}
@@ -146,9 +153,11 @@ export default function Home() {
                     className={`px-2 py-1 text-xs font-semibold rounded ${
                       page.color === 'green'
                         ? 'bg-green-500/20 text-green-400'
-                        : page.color === 'blue'
-                          ? 'bg-blue-500/20 text-blue-400'
-                          : 'bg-purple-500/20 text-purple-400'
+                        : page.color === 'orange'
+                          ? 'bg-orange-500/20 text-orange-400'
+                          : page.color === 'blue'
+                            ? 'bg-blue-500/20 text-blue-400'
+                            : 'bg-purple-500/20 text-purple-400'
                     }`}
                   >
                     {page.badge}
