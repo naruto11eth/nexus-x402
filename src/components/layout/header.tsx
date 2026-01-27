@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ConnectButton } from '@rainbow-me/rainbowkit';
-import { useAccount, useBalance } from 'wagmi';
+import { useAccount, useReadContract } from 'wagmi';
 import { formatUnits } from 'viem';
 
 const NAV_ITEMS = [
@@ -14,20 +14,47 @@ const NAV_ITEMS = [
   { href: '/advanced', label: 'Advanced' },
 ];
 
+// USDC contract addresses by chain ID
+const USDC_ADDRESSES: Record<number, `0x${string}`> = {
+  84532: '0x036CbD53842c5426634e7929541eC2318f3dCF7e', // Base Sepolia
+  11155420: '0x5fd84259d66Cd46123540766Be93DFE6D43130D7', // OP Sepolia
+  8453: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', // Base Mainnet
+  10: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85', // OP Mainnet
+};
+
+const ERC20_ABI = [
+  {
+    name: 'balanceOf',
+    type: 'function',
+    stateMutability: 'view',
+    inputs: [{ name: 'account', type: 'address' }],
+    outputs: [{ name: '', type: 'uint256' }],
+  },
+] as const;
+
 function WalletBalance() {
   const { address, chain } = useAccount();
-  const { data: balance, isLoading } = useBalance({
-    address,
+  const usdcAddress = chain?.id ? USDC_ADDRESSES[chain.id] : undefined;
+
+  const { data: balance, isLoading } = useReadContract({
+    address: usdcAddress,
+    abi: ERC20_ABI,
+    functionName: 'balanceOf',
+    args: address ? [address] : undefined,
+    query: {
+      enabled: !!address && !!usdcAddress,
+    },
   });
 
-  if (!address) return null;
+  if (!address || !chain) return null;
+  if (!usdcAddress) return <span className="text-gray-400 text-sm">USDC N/A</span>;
   if (isLoading) return <span className="text-gray-400 text-sm">...</span>;
-  if (!balance) return null;
+  if (balance === undefined) return null;
 
-  const formatted = parseFloat(formatUnits(balance.value, balance.decimals)).toFixed(4);
+  const formatted = parseFloat(formatUnits(balance, 6)).toFixed(2);
   return (
     <span className="text-white text-sm font-medium">
-      {formatted} {balance.symbol}
+      {formatted} USDC
     </span>
   );
 }
