@@ -15,11 +15,11 @@ interface NetworkOption {
   network: string;
 }
 
-// Meridian supported testnets for x402 payments
-// See: https://docs.mrdn.finance/api-reference/supported-networks
+// x402 payment network (Base Sepolia only for now)
+// OP Sepolia supported by Meridian but not in x402 npm schema yet
+// See: https://github.com/coinbase/x402/issues/XXX
 const NETWORK_OPTIONS: NetworkOption[] = [
   { id: 84532, name: 'Base Sepolia', network: 'base-sepolia' },
-  { id: 80002, name: 'Polygon Amoy', network: 'polygon-amoy' },
 ];
 
 type FlowPhase =
