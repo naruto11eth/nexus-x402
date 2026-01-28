@@ -17,9 +17,9 @@ const NAV_ITEMS = [
 // USDC contract addresses by chain ID
 const USDC_ADDRESSES: Record<number, `0x${string}`> = {
   84532: '0x036CbD53842c5426634e7929541eC2318f3dCF7e', // Base Sepolia
-  11155420: '0x5fd84259d66Cd46123540766Be93DFE6D43130D7', // OP Sepolia
+  80002: '0x41E94Eb019C0762f9Bfcf9Fb1E58725BfB0e7582', // Polygon Amoy
   8453: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', // Base Mainnet
-  10: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85', // OP Mainnet
+  137: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359', // Polygon Mainnet
 };
 
 const ERC20_ABI = [

@@ -15,9 +15,11 @@ interface NetworkOption {
   network: string;
 }
 
+// Meridian supported testnets for x402 payments
+// See: https://docs.mrdn.finance/api-reference/supported-networks
 const NETWORK_OPTIONS: NetworkOption[] = [
   { id: 84532, name: 'Base Sepolia', network: 'base-sepolia' },
-  { id: 11155420, name: 'OP Sepolia', network: 'optimism-sepolia' },
+  { id: 80002, name: 'Polygon Amoy', network: 'polygon-amoy' },
 ];
 
 type FlowPhase =
@@ -279,19 +281,38 @@ export default function FastBridgePage() {
                   )}
 
                   {displayPhase === 'success' && (
-                    <div className="p-3 bg-green-500/10 border border-green-500/20 rounded-lg">
-                      <div className="flex items-center gap-2 text-green-400 mb-1">
-                        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                        </svg>
-                        <span className="font-medium">Payment Complete</span>
+                    <div className="space-y-3">
+                      <div className="p-3 bg-green-500/10 border border-green-500/20 rounded-lg">
+                        <div className="flex items-center gap-2 text-green-400 mb-1">
+                          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                          </svg>
+                          <span className="font-medium">Content Unlocked!</span>
+                        </div>
                       </div>
-                      <p className="text-sm text-gray-400">x402 payment verified successfully.</p>
-                      {paymentResult?.paymentHeader && (
-                        <p className="text-xs text-gray-500 mt-2 font-mono truncate">
-                          Header: {paymentResult.paymentHeader.slice(0, 40)}...
+
+                      {/* Token-gated content */}
+                      <div className="p-4 bg-gradient-to-br from-purple-500/10 to-blue-500/10 border border-purple-500/20 rounded-lg">
+                        <div className="flex items-center gap-2 mb-3">
+                          <span className="text-xs px-2 py-0.5 bg-purple-500/20 text-purple-400 rounded-full">Premium</span>
+                          <span className="text-xs text-gray-500">Paid {paymentAmount} USDC</span>
+                        </div>
+                        <h4 className="text-white font-semibold mb-2">Secret Alpha: Cross-Chain Arbitrage</h4>
+                        <p className="text-sm text-gray-300 mb-3">
+                          This content was paywalled via x402. You signed a gasless EIP-3009 authorization,
+                          Meridian settled it on-chain, and now you have access.
                         </p>
-                      )}
+                        <div className="p-3 bg-gray-900/50 rounded-lg text-xs font-mono text-gray-400">
+                          <p className="text-green-400 mb-1"># The secret strategy:</p>
+                          <p>1. Monitor USDC price across DEXs on different L2s</p>
+                          <p>2. Use Nexus unified balance to spot opportunities</p>
+                          <p>3. Bridge + swap in one intent via FastBridge</p>
+                          <p>4. Profit from the price differential</p>
+                        </div>
+                        <p className="text-xs text-gray-500 mt-3">
+                          TX verified via Meridian • Gasless payment • {selectedNetwork.name}
+                        </p>
+                      </div>
                     </div>
                   )}
 

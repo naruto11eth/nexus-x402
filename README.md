@@ -213,12 +213,60 @@ Nexus provides unified balances and intent-based bridging:
 
 ---
 
+## Demo Pages
+
+| Page | Description |
+|------|-------------|
+| `/` | Home — Overview and navigation |
+| `/cross-chain` | Main demo — Bridge + pay in one flow |
+| `/fastbridge` | **NEW** — FastBridge UI + x402 payment wall |
+| `/protected` | x402 protected content example |
+| `/advanced` | Integration code examples |
+
+---
+
+## FastBridge Demo (`/fastbridge`)
+
+The FastBridge page demonstrates **bridge-first x402 payments**:
+
+```
+User wants to access paywalled content on Base Sepolia
+→ Check if user has USDC on Base Sepolia
+  → YES: Sign x402 payment directly
+  → NO: Show FastBridge to move USDC from other chains
+       → Bridge completes
+       → Sign x402 payment
+→ Content unlocked!
+```
+
+**Features:**
+- Network selector (Base Sepolia, Polygon Amoy)
+- Custom amount input + presets
+- Real-time balance checking via Nexus `bridgableBalance`
+- FastBridge component from Nexus Elements registry
+- Token-gated content reveal after payment
+- USDC balance display in navbar
+
+**Key Pattern — React key for component reset:**
+```tsx
+<FastBridge
+  key={selectedNetwork.id}  // Forces remount on network change
+  connectedAddress={address}
+  prefill={{ token: 'USDC', chainId: selectedNetwork.id }}
+  onComplete={handleBridgeComplete}
+/>
+```
+
+---
+
 ## Project Structure
 
 ```
 src/
 ├── app/
 │   ├── cross-chain/           # Main demo page
+│   │   └── page.tsx
+│   ├── fastbridge/            # FastBridge + x402 demo
 │   │   └── page.tsx
 │   ├── api/
 │   │   ├── x402-test/         # Payment requirements + settlement
@@ -233,11 +281,19 @@ src/
 │   ├── bridge/
 │   │   ├── x402-nexus-demo.tsx    # Main demo UI
 │   │   └── unified-balance.tsx    # Cross-chain balance display
+│   ├── fast-bridge/               # Nexus Elements FastBridge
+│   │   ├── fast-bridge.tsx
+│   │   ├── components/
+│   │   └── hooks/useBridge.ts
+│   ├── nexus/
+│   │   └── NexusProvider.tsx      # Elements NexusProvider
+│   ├── ui/                        # shadcn/ui components
 │   └── providers/
-│       └── nexus-provider.tsx     # Nexus SDK context
+│       └── nexus-provider.tsx     # Custom Nexus SDK context
 │
 ├── hooks/
 │   ├── use-x402-nexus.ts          # Main orchestration hook
+│   ├── use-x402-payment.ts        # x402 signing + verification
 │   ├── use-nexus-bridge.ts        # Nexus bridging hook
 │   └── use-unified-balance.ts     # Balance aggregation
 │
@@ -363,13 +419,23 @@ export async function POST(request: NextRequest) {
 
 ---
 
-## Supported Networks (Testnet)
+## Supported Networks
 
-| Chain | Chain ID | USDC Address |
-|-------|----------|--------------|
-| Base Sepolia | 84532 | `0x036CbD53842c5426634e7929541eC2318f3dCF7e` |
-| Optimism Sepolia | 11155420 | `0x5fd84259d66Cd46123540766Be93DFE6D43130D7` |
-| Arbitrum Sepolia | 421614 | Via Nexus |
+### x402 Payments (Meridian)
+
+| Chain | Chain ID | USDC Address | Network Key |
+|-------|----------|--------------|-------------|
+| Base Sepolia | 84532 | `0x036CbD53842c5426634e7929541eC2318f3dCF7e` | `base-sepolia` |
+| Polygon Amoy | 80002 | `0x41E94Eb019C0762f9Bfcf9Fb1E58725BfB0e7582` | `polygon-amoy` |
+| Base | 8453 | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` | `base` |
+| Polygon | 137 | `0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359` | `polygon` |
+
+See [Meridian Supported Networks](https://docs.mrdn.finance/api-reference/supported-networks) for full list.
+
+### Nexus Bridging
+
+Nexus supports 13+ chains including Ethereum, Arbitrum, Optimism, Base, Polygon, and more.
+See [Nexus Docs](https://docs.availproject.org/nexus) for supported chains.
 
 ---
 
