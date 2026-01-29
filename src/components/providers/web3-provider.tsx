@@ -6,6 +6,7 @@ import { WagmiProvider, useAccount } from 'wagmi';
 import { RainbowKitProvider, darkTheme } from '@rainbow-me/rainbowkit';
 import { config } from '@/config/wagmi';
 import { NexusProvider } from './nexus-provider';
+import { DualNexusProvider } from './dual-nexus-provider';
 import ElementsNexusProvider, { useNexus as useElementsNexus } from '@/components/nexus/NexusProvider';
 import type { EthereumProvider } from '@avail-project/nexus-core';
 
@@ -72,11 +73,13 @@ export function Web3Provider({ children }: Web3ProviderProps) {
           modalSize="compact"
         >
           <NexusProvider>
-            <ElementsNexusProvider config={{ network: nexusNetwork as 'mainnet' | 'testnet', debug: true }}>
-              <InitNexusOnConnect>
-                {children}
-              </InitNexusOnConnect>
-            </ElementsNexusProvider>
+            <DualNexusProvider>
+              <ElementsNexusProvider config={{ network: nexusNetwork as 'mainnet' | 'testnet', debug: true }}>
+                <InitNexusOnConnect>
+                  {children}
+                </InitNexusOnConnect>
+              </ElementsNexusProvider>
+            </DualNexusProvider>
           </NexusProvider>
         </RainbowKitProvider>
       </QueryClientProvider>
