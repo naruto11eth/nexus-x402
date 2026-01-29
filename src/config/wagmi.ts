@@ -53,12 +53,19 @@ const testnetTransports = {
   ]),
 };
 
+// Combined transports for both mainnet and testnet
+const allTransports = {
+  ...mainnetTransports,
+  ...testnetTransports,
+};
+
 export const config = getDefaultConfig({
   appName: 'Nexus x402 Demo',
   projectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || 'demo-project-id',
+  // Include both mainnet and testnet chains for demo flexibility
   chains: isMainnet
     ? [mainnet, base, arbitrum, optimism, polygon]
-    : [sepolia, baseSepolia, arbitrumSepolia, optimismSepolia],
-  transports: isMainnet ? mainnetTransports : testnetTransports,
+    : [base, optimism, sepolia, baseSepolia, arbitrumSepolia, optimismSepolia],
+  transports: isMainnet ? mainnetTransports : allTransports,
   ssr: true,
 });
