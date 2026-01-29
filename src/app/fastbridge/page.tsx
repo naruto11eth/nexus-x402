@@ -15,11 +15,12 @@ interface NetworkOption {
   network: string;
 }
 
-// x402 payment network (Base Sepolia only for now)
-// OP Sepolia supported by Meridian but not in x402 npm schema yet
-// See: https://github.com/coinbase/x402/issues/XXX
+// x402 payment networks
+// OP Sepolia is supported by Meridian but not in x402 npm schema yet
+// We bypass x402's schema validation for OP Sepolia using custom EIP-3009 signing
 const NETWORK_OPTIONS: NetworkOption[] = [
   { id: 84532, name: 'Base Sepolia', network: 'base-sepolia' },
+  { id: 11155420, name: 'OP Sepolia', network: 'optimism-sepolia' },
 ];
 
 type FlowPhase =
