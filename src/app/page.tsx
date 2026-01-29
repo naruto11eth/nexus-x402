@@ -1,214 +1,291 @@
 'use client';
 
-import Link from 'next/link';
-import { ConnectButton } from '@rainbow-me/rainbowkit';
+import { useState, useMemo } from 'react';
 import { useAccount } from 'wagmi';
+import { ConnectButton } from '@rainbow-me/rainbowkit';
+import { useNexus } from '@/components/nexus/NexusProvider';
+import { useX402Payment } from '@/hooks/use-x402-payment';
+import DualFastBridge from '@/components/fast-bridge/dual-fast-bridge';
 
-const FEATURES = [
-  {
-    title: 'One Signature',
-    description: 'Complete cross-chain payments with a single signature. No more multi-step transactions.',
-    icon: (
-      <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-      </svg>
-    ),
-  },
-  {
-    title: 'Gas Abstracted',
-    description: 'Pay gas in USDC. The protocol handles native token management across all chains.',
-    icon: (
-      <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-      </svg>
-    ),
-  },
-  {
-    title: '13+ Chains',
-    description: 'Seamlessly bridge assets across Ethereum, Arbitrum, Base, Optimism, Polygon, and more.',
-    icon: (
-      <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
-      </svg>
-    ),
-  },
-  {
-    title: 'x402 Payment Walls',
-    description: 'Monetize APIs and content with HTTP 402 payment requirements. Perfect for AI agents.',
-    icon: (
-      <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-      </svg>
-    ),
-  },
-];
+// Chain ID to network mapping
+const CHAIN_TO_NETWORK: Record<number, string> = {
+  8453: 'base',
+  10: 'optimism',
+  84532: 'base-sepolia',
+  11155420: 'optimism-sepolia',
+};
 
-const DEMO_PAGES = [
-  {
-    title: 'Cross-Chain Bridge',
-    description: 'Bridge USDC across chains with a unified balance view and one-click execution.',
-    href: '/cross-chain',
-    badge: 'Main Demo',
-    color: 'green',
-  },
-  {
-    title: 'FastBridge Demo',
-    description: 'Bridge via Nexus Elements FastBridge UI, then auto-trigger an x402 payment.',
-    href: '/fastbridge',
-    badge: 'Elements',
-    color: 'orange',
-  },
-  {
-    title: 'Protected Content',
-    description: 'Experience x402 payment walls. Pay $0.01 to access protected content.',
-    href: '/protected',
-    badge: 'x402',
-    color: 'blue',
-  },
-  {
-    title: 'Advanced Integration',
-    description: 'See the code. Learn how to integrate Nexus SDK and x402 in your own apps.',
-    href: '/advanced',
-    badge: 'Docs',
-    color: 'purple',
-  },
-];
+const CHAIN_NAMES: Record<number, string> = {
+  8453: 'Base',
+  10: 'Optimism',
+  84532: 'Base Sepolia',
+  11155420: 'OP Sepolia',
+};
 
 export default function Home() {
-  const { isConnected } = useAccount();
+  const { isConnected, chain, address } = useAccount();
+  const { bridgableBalance, loading: nexusLoading } = useNexus();
+  const { signAndVerifyPayment, status, error, reset } = useX402Payment();
+  const isLoading = status === 'signing' || status === 'verifying';
+
+  const [paymentSuccess, setPaymentSuccess] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [showBridge, setShowBridge] = useState(false);
+
+  const chainId = chain?.id ?? 84532;
+  const chainName = CHAIN_NAMES[chainId] ?? chain?.name ?? 'Unknown';
+  const networkName = CHAIN_TO_NETWORK[chainId] ?? 'base-sepolia';
+
+  // Get USDC balance info
+  const usdcAsset = bridgableBalance?.find((b) => b.symbol === 'USDC');
+  const unifiedBalance = usdcAsset?.balance ?? '0';
+  const breakdown = usdcAsset?.breakdown ?? [];
+
+  // Get balance on current chain
+  const currentChainBalance = useMemo(() => {
+    const chainBal = breakdown.find((bd) => bd.chain?.id === chainId);
+    return chainBal?.balance ?? '0';
+  }, [breakdown, chainId]);
+
+  const hasEnoughOnChain = parseFloat(currentChainBalance) >= 0.01;
+  const hasEnoughAnywhere = parseFloat(unifiedBalance) >= 0.01;
+  const needsBridge = !hasEnoughOnChain && hasEnoughAnywhere;
+
+  const handlePayAgent = async () => {
+    setPaymentError(null);
+    setPaymentSuccess(false);
+
+    try {
+      const result = await signAndVerifyPayment({
+        amount: '0.01',
+        network: networkName,
+        description: 'Pay AI Agent',
+      });
+
+      if (!result.success) {
+        throw new Error(result.error || 'Payment failed');
+      }
+
+      setPaymentSuccess(true);
+      setShowBridge(false);
+    } catch (err) {
+      setPaymentError(err instanceof Error ? err.message : 'Payment failed');
+    }
+  };
+
+  const handleReset = () => {
+    setPaymentSuccess(false);
+    setPaymentError(null);
+    setShowBridge(false);
+    reset();
+  };
+
+  const handleBridgeComplete = () => {
+    setShowBridge(false);
+    // After bridge, user can pay
+  };
 
   return (
-    <div className="min-h-screen">
-      {/* Hero Section */}
-      <section className="relative overflow-hidden">
-        <div className="absolute inset-0 bg-gradient-to-br from-green-500/10 via-transparent to-blue-500/10" />
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(34,197,94,0.15),transparent_50%)]" />
-
-        <div className="relative max-w-6xl mx-auto px-4 py-20 md:py-32">
-          <div className="text-center">
-            <div className="inline-flex items-center gap-2 px-4 py-2 bg-green-500/10 rounded-full border border-green-500/20 mb-6">
-              <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-              <span className="text-sm text-green-400 font-medium">Powered by Avail Nexus</span>
-            </div>
-
-            <h1 className="text-4xl md:text-6xl lg:text-7xl font-bold text-white mb-6 tracking-tight">
-              Cross-Chain Payments<br />
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-green-400 to-emerald-500">
-                Made Simple
-              </span>
-            </h1>
-
-            <p className="text-lg md:text-xl text-gray-400 max-w-2xl mx-auto mb-10">
-              One signature. Zero gas worries. Unified balance across 13+ chains.
-              Built for the next generation of web3 applications and AI agents.
-            </p>
-
-          </div>
-        </div>
-      </section>
-
-      {/* Features Grid */}
-      <section className="py-20 bg-gray-900/50">
-        <div className="max-w-6xl mx-auto px-4">
-          <h2 className="text-2xl md:text-3xl font-bold text-white text-center mb-12">
-            Why Nexus x402?
-          </h2>
-
-          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {FEATURES.map((feature) => (
-              <div
-                key={feature.title}
-                className="p-6 bg-gray-900 rounded-xl border border-gray-800 hover:border-gray-700 transition-colors"
-              >
-                <div className="w-12 h-12 rounded-lg bg-green-500/10 text-green-400 flex items-center justify-center mb-4">
-                  {feature.icon}
-                </div>
-                <h3 className="text-lg font-semibold text-white mb-2">{feature.title}</h3>
-                <p className="text-sm text-gray-400">{feature.description}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Demo Pages */}
-      <section className="py-20">
-        <div className="max-w-6xl mx-auto px-4">
-          <h2 className="text-2xl md:text-3xl font-bold text-white text-center mb-4">
-            Explore the Demo
-          </h2>
-          <p className="text-gray-400 text-center mb-12 max-w-xl mx-auto">
-            Experience cross-chain payments, x402 payment walls, and see the integration code.
+    <div className="min-h-screen flex items-center justify-center p-4">
+      <div className="w-full max-w-md">
+        {/* Header */}
+        <div className="text-center mb-8">
+          <h1 className="text-3xl font-bold text-white mb-2">Pay Agent</h1>
+          <p className="text-gray-400">
+            One click. Any chain. Unified balance.
           </p>
+        </div>
 
-          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
-            {DEMO_PAGES.map((page) => (
-              <Link
-                key={page.href}
-                href={page.href}
-                className="group p-6 bg-gray-900 rounded-xl border border-gray-800 hover:border-gray-600 transition-all hover:-translate-y-1"
-              >
-                <div className="flex items-center gap-2 mb-4">
-                  <span
-                    className={`px-2 py-1 text-xs font-semibold rounded ${
-                      page.color === 'green'
-                        ? 'bg-green-500/20 text-green-400'
-                        : page.color === 'orange'
-                          ? 'bg-orange-500/20 text-orange-400'
-                          : page.color === 'blue'
-                            ? 'bg-blue-500/20 text-blue-400'
-                            : 'bg-purple-500/20 text-purple-400'
-                    }`}
-                  >
-                    {page.badge}
-                  </span>
-                </div>
-                <h3 className="text-xl font-semibold text-white mb-2 group-hover:text-green-400 transition-colors">
-                  {page.title}
-                </h3>
-                <p className="text-gray-400 text-sm">{page.description}</p>
-                <div className="mt-4 flex items-center gap-2 text-sm text-green-400 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <span>Explore</span>
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+        {!isConnected ? (
+          /* Not Connected State */
+          <div className="bg-gray-900 rounded-2xl border border-gray-700 p-8">
+            <div className="flex flex-col items-center justify-center">
+              <p className="text-gray-400 mb-4">Connect wallet to pay</p>
+              <ConnectButton />
+            </div>
+          </div>
+        ) : (
+          /* Connected State */
+          <div className="bg-gray-900 rounded-2xl border border-gray-700 overflow-hidden">
+            {/* Agent Info */}
+            <div className="p-6 border-b border-gray-700">
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 rounded-full bg-gradient-to-br from-green-400 to-emerald-600 flex items-center justify-center">
+                  <svg className="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
                   </svg>
                 </div>
-              </Link>
-            ))}
-          </div>
-        </div>
-      </section>
+                <div>
+                  <h2 className="text-lg font-semibold text-white">AI Research Agent</h2>
+                  <p className="text-sm text-gray-400">{chainName} • $0.01 per query</p>
+                </div>
+              </div>
+            </div>
 
-      {/* CTA Section */}
-      <section className="py-20 bg-gradient-to-r from-green-900/20 via-gray-900 to-green-900/20">
-        <div className="max-w-3xl mx-auto px-4 text-center">
-          <h2 className="text-3xl font-bold text-white mb-4">
-            Ready to build the future of payments?
-          </h2>
-          <p className="text-gray-400 mb-8">
-            The x402 protocol and Avail Nexus SDK are ready for your applications.
-            Start building today.
-          </p>
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-            <a
-              href="https://docs.availproject.org/nexus"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-6 py-3 bg-white text-gray-900 font-semibold rounded-lg hover:bg-gray-100 transition-colors"
-            >
-              Read the Docs
-            </a>
-            <a
-              href="https://github.com/availproject"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-6 py-3 bg-gray-800 text-white font-semibold rounded-lg hover:bg-gray-700 transition-colors border border-gray-700"
-            >
-              View on GitHub
-            </a>
+            {/* Balance & Payment */}
+            <div className="p-6">
+              {paymentSuccess ? (
+                <div className="space-y-4">
+                  <div className="p-4 bg-green-500/10 border border-green-500/20 rounded-lg">
+                    <div className="flex items-center gap-2 text-green-400 mb-2">
+                      <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
+                        <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
+                      </svg>
+                      <span className="font-semibold">Payment Complete</span>
+                    </div>
+                    <p className="text-sm text-gray-300">
+                      Agent is ready. Your query has been processed.
+                    </p>
+                  </div>
+                  <button
+                    onClick={handleReset}
+                    className="w-full py-2 text-gray-400 hover:text-white text-sm transition-colors"
+                  >
+                    Pay Again
+                  </button>
+                </div>
+              ) : showBridge ? (
+                /* FastBridge View */
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-white font-medium">Bridge USDC to {chainName}</h3>
+                    <button
+                      onClick={() => setShowBridge(false)}
+                      className="text-gray-400 hover:text-white text-sm"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <DualFastBridge
+                    selectedChainId={chainId}
+                    connectedAddress={address!}
+                    onComplete={handleBridgeComplete}
+                    onError={(msg) => setPaymentError(msg)}
+                  />
+                </div>
+              ) : (
+                /* Normal Payment View */
+                <div className="space-y-4">
+                  {/* Unified Balance */}
+                  <div className="p-4 bg-gray-800 rounded-lg">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-sm text-gray-400">Total Balance</span>
+                      <span className="text-xs text-gray-500">All chains</span>
+                    </div>
+                    {nexusLoading ? (
+                      <span className="text-gray-400">Loading...</span>
+                    ) : (
+                      <span className="text-2xl font-bold text-white">
+                        {parseFloat(unifiedBalance).toFixed(2)} USDC
+                      </span>
+                    )}
+
+                    {/* Balance Breakdown */}
+                    {!nexusLoading && breakdown.length > 0 && (
+                      <div className="mt-3 pt-3 border-t border-gray-700 space-y-1.5">
+                        {breakdown.map((bd) => {
+                          const isCurrentChain = bd.chain?.id === chainId;
+                          const bal = parseFloat(bd.balance ?? '0');
+                          if (bal === 0) return null;
+                          return (
+                            <div
+                              key={bd.chain?.id}
+                              className={`flex items-center justify-between text-sm ${
+                                isCurrentChain ? 'text-green-400' : 'text-gray-400'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2">
+                                {isCurrentChain && (
+                                  <span className="w-1.5 h-1.5 rounded-full bg-green-400" />
+                                )}
+                                {bd.chain?.name}
+                              </span>
+                              <span>{bal.toFixed(2)}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Current Chain Status */}
+                  <div className={`p-3 rounded-lg border ${
+                    hasEnoughOnChain
+                      ? 'border-green-500/30 bg-green-500/5'
+                      : needsBridge
+                        ? 'border-orange-500/30 bg-orange-500/5'
+                        : 'border-red-500/30 bg-red-500/5'
+                  }`}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm text-gray-400">On {chainName}</span>
+                      <span className={`text-sm font-medium ${
+                        hasEnoughOnChain ? 'text-green-400' : 'text-orange-400'
+                      }`}>
+                        {parseFloat(currentChainBalance).toFixed(2)} USDC
+                      </span>
+                    </div>
+                    {!hasEnoughOnChain && (
+                      <p className="text-xs text-gray-500 mt-1">
+                        {needsBridge
+                          ? 'Need to bridge USDC to this chain first'
+                          : 'Insufficient balance on any chain'}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Price */}
+                  <div className="flex items-center justify-between py-2">
+                    <span className="text-gray-400">Amount</span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xl font-bold text-white">0.01</span>
+                      <span className="text-sm text-gray-500">USDC</span>
+                    </div>
+                  </div>
+
+                  {/* Error */}
+                  {(error || paymentError) && (
+                    <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-lg">
+                      <p className="text-sm text-red-400">{error || paymentError}</p>
+                    </div>
+                  )}
+
+                  {/* Action Button */}
+                  {needsBridge ? (
+                    <button
+                      onClick={() => setShowBridge(true)}
+                      className="w-full py-4 bg-orange-600 hover:bg-orange-500 text-white font-semibold rounded-lg transition-colors"
+                    >
+                      Bridge USDC to {chainName}
+                    </button>
+                  ) : (
+                    <button
+                      onClick={handlePayAgent}
+                      disabled={isLoading || nexusLoading || !hasEnoughOnChain}
+                      className="w-full py-4 bg-green-600 hover:bg-green-500 text-white font-semibold rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {isLoading ? (
+                        <span className="flex items-center justify-center gap-2">
+                          <svg className="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
+                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                          </svg>
+                          {status === 'signing' ? 'Sign in wallet...' : 'Verifying...'}
+                        </span>
+                      ) : (
+                        'Pay Agent'
+                      )}
+                    </button>
+                  )}
+
+                  <p className="text-xs text-gray-500 text-center">
+                    Gasless payment via x402 • Powered by Nexus
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      </section>
+        )}
+      </div>
     </div>
   );
 }
