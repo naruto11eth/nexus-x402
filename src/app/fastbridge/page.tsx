@@ -1,11 +1,32 @@
 'use client';
 
 import { useState, useCallback, useMemo } from 'react';
-import { useAccount } from 'wagmi';
+import { useAccount, useReadContract } from 'wagmi';
 import { ConnectButton } from '@rainbow-me/rainbowkit';
-import FastBridge from '@/components/fast-bridge/fast-bridge';
+import { formatUnits } from 'viem';
+import DualFastBridge from '@/components/fast-bridge/dual-fast-bridge';
 import { useNexus } from '@/components/nexus/NexusProvider';
+import { useDualNexus } from '@/components/providers/dual-nexus-provider';
 import { useX402Payment } from '@/hooks/use-x402-payment';
+
+// USDC addresses for direct balance reading (mainnet)
+const USDC_ADDRESSES: Record<number, `0x${string}`> = {
+  8453: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', // Base
+  10: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85', // Optimism
+};
+
+const ERC20_ABI = [
+  {
+    name: 'balanceOf',
+    type: 'function',
+    stateMutability: 'view',
+    inputs: [{ name: 'account', type: 'address' }],
+    outputs: [{ name: '', type: 'uint256' }],
+  },
+] as const;
+
+// Check if network is mainnet
+const isMainnetChain = (chainId: number) => chainId === 8453 || chainId === 10;
 
 const AMOUNT_PRESETS = ['0.01', '0.1', '1', '1.1', '10'] as const;
 
@@ -15,10 +36,14 @@ interface NetworkOption {
   network: string;
 }
 
-// x402 payment networks
-// OP Sepolia is supported by Meridian but not in x402 npm schema yet
-// We bypass x402's schema validation for OP Sepolia using custom EIP-3009 signing
+// x402 payment networks supported by Meridian
+// Testnets: Base Sepolia, OP Sepolia (OP Sepolia uses custom bypass)
+// Mainnets: Base, Optimism
 const NETWORK_OPTIONS: NetworkOption[] = [
+  // Mainnets
+  { id: 8453, name: 'Base', network: 'base' },
+  { id: 10, name: 'Optimism', network: 'optimism' },
+  // Testnets
   { id: 84532, name: 'Base Sepolia', network: 'base-sepolia' },
   { id: 11155420, name: 'OP Sepolia', network: 'optimism-sepolia' },
 ];
@@ -35,7 +60,8 @@ type FlowPhase =
 
 export default function FastBridgePage() {
   const { address, isConnected } = useAccount();
-  const { nexusSDK, bridgableBalance, loading: nexusLoading } = useNexus();
+  const { bridgableBalance, loading: nexusLoading } = useNexus();
+  const { getBalanceForNetwork } = useDualNexus();
   const { signAndVerifyPayment, status: paymentStatus, error: paymentError, reset: resetPayment } = useX402Payment();
 
   const [paymentAmount, setPaymentAmount] = useState('0.01');
@@ -44,34 +70,71 @@ export default function FastBridgePage() {
   const [flowError, setFlowError] = useState<string | null>(null);
   const [paymentResult, setPaymentResult] = useState<{ success: boolean; paymentHeader?: string } | null>(null);
 
-  // Get USDC balance on selected chain from Elements NexusProvider's bridgableBalance
+  const isMainnet = isMainnetChain(selectedNetwork.id);
+  const mainnetUsdcAddress = USDC_ADDRESSES[selectedNetwork.id];
+
+  // Direct USDC balance reading for mainnet chains
+  const { data: mainnetBalance, isLoading: mainnetLoading } = useReadContract({
+    address: mainnetUsdcAddress,
+    abi: ERC20_ABI,
+    functionName: 'balanceOf',
+    args: address ? [address] : undefined,
+    chainId: selectedNetwork.id,
+    query: {
+      enabled: !!address && isMainnet && !!mainnetUsdcAddress,
+    },
+  });
+
+  // Get balance from DualNexusProvider for cross-chain aggregation on mainnet
+  const { balance: dualBalance, loading: dualLoading } = getBalanceForNetwork(selectedNetwork.id);
+
+  // Get USDC balance - use direct read for mainnet, ElementsNexusProvider for testnet
   const chainUSDC = useMemo(() => {
-    if (!bridgableBalance) return null;
-    const usdc = bridgableBalance.find((b) => b.symbol === 'USDC');
-    if (!usdc) return '0';
-    const chainBal = usdc.breakdown?.find(
-      (bd) => bd.chain?.id === selectedNetwork.id
-    );
-    return chainBal?.balance ?? '0';
-  }, [bridgableBalance, selectedNetwork.id]);
+    if (isMainnet) {
+      // Mainnet: use direct contract read
+      if (mainnetBalance === undefined) return null;
+      return formatUnits(mainnetBalance, 6);
+    } else {
+      // Testnet: use ElementsNexusProvider bridgableBalance (which was working before)
+      if (!bridgableBalance) return null;
+      const usdc = bridgableBalance.find((b) => b.symbol === 'USDC');
+      if (!usdc) return '0';
+      const chainBal = usdc.breakdown?.find(
+        (bd) => bd.chain?.id === selectedNetwork.id
+      );
+      return chainBal?.balance ?? '0';
+    }
+  }, [isMainnet, mainnetBalance, bridgableBalance, selectedNetwork.id]);
 
   const totalUSDC = useMemo(() => {
-    if (!bridgableBalance) return '0';
-    const usdc = bridgableBalance.find((b) => b.symbol === 'USDC');
-    return usdc?.balance ?? '0';
-  }, [bridgableBalance]);
+    if (isMainnet) {
+      // Mainnet: use DualNexusProvider for cross-chain aggregation if available
+      if (dualBalance) {
+        const usdc = dualBalance.find((b) => b.symbol === 'USDC');
+        if (usdc?.balance) return usdc.balance;
+      }
+      // Fallback to single-chain balance
+      return chainUSDC ?? '0';
+    } else {
+      // Testnet: use ElementsNexusProvider bridgableBalance
+      if (!bridgableBalance) return '0';
+      const usdc = bridgableBalance.find((b) => b.symbol === 'USDC');
+      return usdc?.balance ?? '0';
+    }
+  }, [isMainnet, dualBalance, bridgableBalance, chainUSDC]);
 
   const hasEnoughOnChain = chainUSDC !== null && parseFloat(chainUSDC) >= parseFloat(paymentAmount);
   const hasEnoughAnywhere = parseFloat(totalUSDC) >= parseFloat(paymentAmount);
+  const balanceLoading = isMainnet ? mainnetLoading : nexusLoading;
 
   const displayPhase = useMemo((): FlowPhase => {
     if (phase === 'paying' || phase === 'success' || phase === 'error' || phase === 'bridging' || phase === 'ready_to_pay') {
       return phase;
     }
-    if (nexusLoading || !chainUSDC) return 'checking';
+    if (balanceLoading || chainUSDC === null) return 'checking';
     if (hasEnoughOnChain) return 'sufficient';
     return 'insufficient';
-  }, [phase, nexusLoading, chainUSDC, hasEnoughOnChain]);
+  }, [phase, balanceLoading, chainUSDC, hasEnoughOnChain]);
 
   const executePayment = useCallback(async () => {
     setPhase('paying');
@@ -219,6 +282,11 @@ export default function FastBridgePage() {
                         <span className="text-xs text-gray-500">on {selectedNetwork.name}</span>
                       </div>
                     </div>
+                    {isMainnet && (
+                      <p className="text-xs text-blue-400 mt-2">
+                        Demo mode: Payment goes to your own wallet
+                      </p>
+                    )}
                   </div>
 
                   {/* Balance Status */}
@@ -380,28 +448,18 @@ export default function FastBridgePage() {
                     {displayPhase === 'insufficient' || displayPhase === 'bridging'
                       ? `Bridge USDC to ${selectedNetwork.name}`
                       : 'FastBridge'}
+                    <span className="ml-2 text-xs font-normal px-2 py-0.5 rounded-full bg-gray-800 text-gray-400">
+                      {isMainnet ? 'Mainnet' : 'Testnet'}
+                    </span>
                   </h2>
 
-                  {!nexusSDK ? (
-                    <div className="py-8 text-center">
-                      <div className="flex items-center justify-center gap-2 text-gray-400">
-                        <div className="w-4 h-4 border-2 border-gray-500 border-t-green-500 rounded-full animate-spin" />
-                        <span>Initializing Nexus SDK...</span>
-                      </div>
-                    </div>
-                  ) : (
-                    <FastBridge
-                      key={selectedNetwork.id}
-                      connectedAddress={address!}
-                      prefill={{
-                        token: 'USDC' as never,
-                        chainId: selectedNetwork.id as never,
-                      }}
-                      onStart={() => setPhase('bridging')}
-                      onComplete={handleBridgeComplete}
-                      onError={handleBridgeError}
-                    />
-                  )}
+                  <DualFastBridge
+                    selectedChainId={selectedNetwork.id}
+                    connectedAddress={address!}
+                    onStart={() => setPhase('bridging')}
+                    onComplete={handleBridgeComplete}
+                    onError={handleBridgeError}
+                  />
                 </div>
 
                 {displayPhase === 'ready_to_pay' && (
