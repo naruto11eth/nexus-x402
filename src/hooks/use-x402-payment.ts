@@ -3,7 +3,7 @@
 import { useState, useCallback } from 'react';
 import { useAccount, useChainId, useWalletClient, useSwitchChain } from 'wagmi';
 import { createWalletClient, custom, getAddress, toHex } from 'viem';
-import { baseSepolia, optimismSepolia } from 'viem/chains';
+import { base, optimism, baseSepolia, optimismSepolia } from 'viem/chains';
 import { createPaymentHeader, selectPaymentRequirements } from 'x402/client';
 import { ChainIdToNetwork, PaymentRequirementsSchema } from 'x402/types';
 import axios from 'axios';
@@ -25,16 +25,23 @@ const AUTHORIZATION_TYPES = {
 
 // USDC addresses per network
 const USDC_ADDRESSES: Record<string, string> = {
+  // Testnets
   'base-sepolia': '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
   'optimism-sepolia': '0x5fd84259d66Cd46123540766Be93DFE6D43130D7',
+  // Mainnets
   'base': '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
   'optimism': '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85',
 };
 
-// Contract addresses per network (x402 facilitator)
+// Recipient addresses per network (where payments go)
+// For demo, using the same address - replace with your merchant address for production
 const CONTRACT_ADDRESSES: Record<string, string> = {
+  // Testnets
   'base-sepolia': '0xF0d60574850F69Caf0c3591fB3D04035AaB77769',
   'optimism-sepolia': '0xF0d60574850F69Caf0c3591fB3D04035AaB77769',
+  // Mainnets - using same address for demo, update for production
+  'base': '0xF0d60574850F69Caf0c3591fB3D04035AaB77769',
+  'optimism': '0xF0d60574850F69Caf0c3591fB3D04035AaB77769',
 };
 
 // Chain IDs to network names
@@ -46,9 +53,13 @@ const CHAIN_ID_TO_NETWORK: Record<number, string> = {
 };
 
 // Network name to chain config mapping
-const NETWORK_TO_CHAIN: Record<string, typeof baseSepolia | typeof optimismSepolia> = {
+const NETWORK_TO_CHAIN: Record<string, typeof base | typeof optimism | typeof baseSepolia | typeof optimismSepolia> = {
+  // Testnets
   'base-sepolia': baseSepolia,
   'optimism-sepolia': optimismSepolia,
+  // Mainnets
+  'base': base,
+  'optimism': optimism,
 };
 
 // Network name to chain ID mapping
@@ -187,19 +198,27 @@ export function useX402Payment(): UseX402PaymentReturn {
   const buildPaymentRequirements = useCallback((params: PaymentParams) => {
     const network = params.network || CHAIN_ID_TO_NETWORK[chainId] || 'base-sepolia';
     const usdcAddress = USDC_ADDRESSES[network];
-    const contractAddress = CONTRACT_ADDRESSES[network] || CONTRACT_ADDRESSES['base-sepolia'];
+    const isMainnet = network === 'base' || network === 'optimism';
+
+    // For mainnet demo: use recipient param, or connected wallet (pay to self)
+    // For testnet: use CONTRACT_ADDRESSES
+    const defaultRecipient = isMainnet
+      ? (params.recipient || address || CONTRACT_ADDRESSES['base-sepolia'])
+      : (CONTRACT_ADDRESSES[network] || CONTRACT_ADDRESSES['base-sepolia']);
+
+    const payTo = params.recipient || defaultRecipient;
     const amountInSmallestUnit = (parseFloat(params.amount) * 10 ** 6).toString();
 
     return {
       amount: amountInSmallestUnit,
-      recipient: params.recipient || contractAddress,
+      recipient: payTo,
       network,
       scheme: 'exact',
       maxAmountRequired: amountInSmallestUnit,
       resource: params.resource || 'https://demo.nexus-x402.com/access',
       description: params.description || `Payment for ${params.amount} USDC`,
       mimeType: 'application/json',
-      payTo: contractAddress,
+      payTo,
       maxTimeoutSeconds: 60,
       asset: usdcAddress,
       extra: {
@@ -209,7 +228,7 @@ export function useX402Payment(): UseX402PaymentReturn {
         platformFeeBps: 0,
       },
     };
-  }, [chainId]);
+  }, [chainId, address]);
 
   const createPaymentHeaderOnly = useCallback(async (
     params: PaymentParams
