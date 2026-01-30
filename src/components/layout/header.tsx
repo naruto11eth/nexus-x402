@@ -8,7 +8,6 @@ import { useNexus } from '@/components/nexus/NexusProvider';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Home' },
-  { href: '/fastbridge', label: 'FastBridge' },
 ];
 
 function ChainBalance() {

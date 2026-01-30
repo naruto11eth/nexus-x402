@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { useAccount } from 'wagmi';
 import { ConnectButton } from '@rainbow-me/rainbowkit';
 import { useNexus } from '@/components/nexus/NexusProvider';
 import { useX402Payment } from '@/hooks/use-x402-payment';
-import DualFastBridge from '@/components/fast-bridge/dual-fast-bridge';
+import { type SUPPORTED_CHAINS_IDS, type SUPPORTED_TOKENS } from '@avail-project/nexus-core';
 
 // Chain ID to network mapping
 const CHAIN_TO_NETWORK: Record<number, string> = {
@@ -22,15 +22,16 @@ const CHAIN_NAMES: Record<number, string> = {
   11155420: 'OP Sepolia',
 };
 
+type PaymentPhase = 'idle' | 'bridging' | 'paying' | 'success' | 'error';
+
 export default function Home() {
   const { isConnected, chain, address } = useAccount();
-  const { bridgableBalance, loading: nexusLoading } = useNexus();
+  const { nexusSDK, bridgableBalance, loading: nexusLoading, fetchBridgableBalance } = useNexus();
   const { signAndVerifyPayment, status, error, reset } = useX402Payment();
-  const isLoading = status === 'signing' || status === 'verifying';
 
-  const [paymentSuccess, setPaymentSuccess] = useState(false);
+  const [phase, setPhase] = useState<PaymentPhase>('idle');
   const [paymentError, setPaymentError] = useState<string | null>(null);
-  const [showBridge, setShowBridge] = useState(false);
+  const [usedBridge, setUsedBridge] = useState(false);
 
   const chainId = chain?.id ?? 84532;
   const chainName = CHAIN_NAMES[chainId] ?? chain?.name ?? 'Unknown';
@@ -51,9 +52,8 @@ export default function Home() {
   const hasEnoughAnywhere = parseFloat(unifiedBalance) >= 0.01;
   const needsBridge = !hasEnoughOnChain && hasEnoughAnywhere;
 
-  const handlePayAgent = async () => {
+  const executePayment = useCallback(async () => {
     setPaymentError(null);
-    setPaymentSuccess(false);
 
     try {
       const result = await signAndVerifyPayment({
@@ -66,24 +66,79 @@ export default function Home() {
         throw new Error(result.error || 'Payment failed');
       }
 
-      setPaymentSuccess(true);
-      setShowBridge(false);
+      setPhase('success');
     } catch (err) {
+      setPhase('error');
       setPaymentError(err instanceof Error ? err.message : 'Payment failed');
     }
-  };
+  }, [signAndVerifyPayment, networkName]);
 
-  const handleReset = () => {
-    setPaymentSuccess(false);
+  const executeBridgeAndPay = useCallback(async () => {
+    if (!nexusSDK || !address) {
+      setPaymentError('Wallet not connected');
+      setPhase('error');
+      return;
+    }
+
+    setPhase('bridging');
     setPaymentError(null);
-    setShowBridge(false);
-    reset();
-  };
+    setUsedBridge(false);
 
-  const handleBridgeComplete = () => {
-    setShowBridge(false);
-    // After bridge, user can pay
-  };
+    try {
+      // Bridge 0.01 USDC to current chain
+      const formattedAmount = nexusSDK.convertTokenReadableAmountToBigInt(
+        '0.01',
+        'USDC' as SUPPORTED_TOKENS,
+        chainId as SUPPORTED_CHAINS_IDS
+      );
+
+      const bridgeTxn = await nexusSDK.bridge({
+        token: 'USDC' as SUPPORTED_TOKENS,
+        amount: formattedAmount,
+        toChainId: chainId as SUPPORTED_CHAINS_IDS,
+        recipient: address,
+      });
+
+      if (!bridgeTxn) {
+        throw new Error('Bridge transaction rejected');
+      }
+
+      setUsedBridge(true);
+
+      // Refresh balance after bridge
+      await fetchBridgableBalance();
+
+      // Now execute payment
+      setPhase('paying');
+      await executePayment();
+    } catch (err) {
+      setPhase('error');
+      setPaymentError(err instanceof Error ? err.message : 'Bridge failed');
+    }
+  }, [nexusSDK, address, chainId, fetchBridgableBalance, executePayment]);
+
+  const handlePayAgent = useCallback(async () => {
+    setPaymentError(null);
+    setUsedBridge(false);
+
+    if (needsBridge) {
+      // Auto-bridge and pay
+      await executeBridgeAndPay();
+    } else {
+      // Direct payment
+      setPhase('paying');
+      await executePayment();
+    }
+  }, [needsBridge, executeBridgeAndPay, executePayment]);
+
+  const handleReset = useCallback(() => {
+    setPhase('idle');
+    setPaymentError(null);
+    setUsedBridge(false);
+    reset();
+  }, [reset]);
+
+  const isLoading = phase === 'bridging' || phase === 'paying' || status === 'signing' || status === 'verifying';
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4">
@@ -124,7 +179,7 @@ export default function Home() {
 
             {/* Balance & Payment */}
             <div className="p-6">
-              {paymentSuccess ? (
+              {phase === 'success' ? (
                 <div className="space-y-4">
                   <div className="p-4 bg-green-500/10 border border-green-500/20 rounded-lg">
                     <div className="flex items-center gap-2 text-green-400 mb-2">
@@ -136,6 +191,11 @@ export default function Home() {
                     <p className="text-sm text-gray-300">
                       Agent is ready. Your query has been processed.
                     </p>
+                    {usedBridge && (
+                      <p className="text-xs text-green-400/80 mt-2">
+                        ✨ Used Avail Nexus to bridge your funds automatically
+                      </p>
+                    )}
                   </div>
                   <button
                     onClick={handleReset}
@@ -143,25 +203,6 @@ export default function Home() {
                   >
                     Pay Again
                   </button>
-                </div>
-              ) : showBridge ? (
-                /* FastBridge View */
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-white font-medium">Bridge USDC to {chainName}</h3>
-                    <button
-                      onClick={() => setShowBridge(false)}
-                      className="text-gray-400 hover:text-white text-sm"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                  <DualFastBridge
-                    selectedChainId={chainId}
-                    connectedAddress={address!}
-                    onComplete={handleBridgeComplete}
-                    onError={(msg) => setPaymentError(msg)}
-                  />
                 </div>
               ) : (
                 /* Normal Payment View */
@@ -227,7 +268,7 @@ export default function Home() {
                     {!hasEnoughOnChain && (
                       <p className="text-xs text-gray-500 mt-1">
                         {needsBridge
-                          ? 'Need to bridge USDC to this chain first'
+                          ? 'Will auto-bridge from other chains'
                           : 'Insufficient balance on any chain'}
                       </p>
                     )}
@@ -250,30 +291,30 @@ export default function Home() {
                   )}
 
                   {/* Action Button */}
-                  {needsBridge ? (
+                  <button
+                    onClick={handlePayAgent}
+                    disabled={isLoading || nexusLoading || !hasEnoughAnywhere}
+                    className="w-full py-4 bg-green-600 hover:bg-green-500 text-white font-semibold rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {isLoading ? (
+                      <span className="flex items-center justify-center gap-2">
+                        <svg className="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                        </svg>
+                        {phase === 'bridging' ? 'Bridging via Nexus...' : status === 'signing' ? 'Sign in wallet...' : 'Verifying...'}
+                      </span>
+                    ) : (
+                      'Pay Agent'
+                    )}
+                  </button>
+
+                  {phase === 'error' && (
                     <button
-                      onClick={() => setShowBridge(true)}
-                      className="w-full py-4 bg-orange-600 hover:bg-orange-500 text-white font-semibold rounded-lg transition-colors"
+                      onClick={handleReset}
+                      className="w-full py-2 text-gray-400 hover:text-white text-sm transition-colors"
                     >
-                      Bridge USDC to {chainName}
-                    </button>
-                  ) : (
-                    <button
-                      onClick={handlePayAgent}
-                      disabled={isLoading || nexusLoading || !hasEnoughOnChain}
-                      className="w-full py-4 bg-green-600 hover:bg-green-500 text-white font-semibold rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      {isLoading ? (
-                        <span className="flex items-center justify-center gap-2">
-                          <svg className="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
-                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                          </svg>
-                          {status === 'signing' ? 'Sign in wallet...' : 'Verifying...'}
-                        </span>
-                      ) : (
-                        'Pay Agent'
-                      )}
+                      Try Again
                     </button>
                   )}
 
