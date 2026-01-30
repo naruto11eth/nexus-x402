@@ -32,6 +32,7 @@ export default function Home() {
   const [phase, setPhase] = useState<PaymentPhase>('idle');
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [usedBridge, setUsedBridge] = useState(false);
+  const [amount, setAmount] = useState('0.01');
 
   const chainId = chain?.id ?? 84532;
   const chainName = CHAIN_NAMES[chainId] ?? chain?.name ?? 'Unknown';
@@ -48,16 +49,18 @@ export default function Home() {
     return chainBal?.balance ?? '0';
   }, [breakdown, chainId]);
 
-  const hasEnoughOnChain = parseFloat(currentChainBalance) >= 0.01;
-  const hasEnoughAnywhere = parseFloat(unifiedBalance) >= 0.01;
+  const paymentAmount = parseFloat(amount) || 0;
+  const hasEnoughOnChain = parseFloat(currentChainBalance) >= paymentAmount;
+  const hasEnoughAnywhere = parseFloat(unifiedBalance) >= paymentAmount;
   const needsBridge = !hasEnoughOnChain && hasEnoughAnywhere;
+  const isValidAmount = paymentAmount > 0;
 
   const executePayment = useCallback(async () => {
     setPaymentError(null);
 
     try {
       const result = await signAndVerifyPayment({
-        amount: '0.01',
+        amount,
         network: networkName,
         description: 'Pay AI Agent',
       });
@@ -71,7 +74,7 @@ export default function Home() {
       setPhase('error');
       setPaymentError(err instanceof Error ? err.message : 'Payment failed');
     }
-  }, [signAndVerifyPayment, networkName]);
+  }, [signAndVerifyPayment, networkName, amount]);
 
   const executeBridgeAndPay = useCallback(async () => {
     if (!nexusSDK || !address) {
@@ -85,9 +88,9 @@ export default function Home() {
     setUsedBridge(false);
 
     try {
-      // Bridge 0.01 USDC to current chain
+      // Bridge USDC to current chain
       const formattedAmount = nexusSDK.convertTokenReadableAmountToBigInt(
-        '0.01',
+        amount,
         'USDC' as SUPPORTED_TOKENS,
         chainId as SUPPORTED_CHAINS_IDS
       );
@@ -115,7 +118,7 @@ export default function Home() {
       setPhase('error');
       setPaymentError(err instanceof Error ? err.message : 'Bridge failed');
     }
-  }, [nexusSDK, address, chainId, fetchBridgableBalance, executePayment]);
+  }, [nexusSDK, address, chainId, amount, fetchBridgableBalance, executePayment]);
 
   const handlePayAgent = useCallback(async () => {
     setPaymentError(null);
@@ -172,7 +175,7 @@ export default function Home() {
                 </div>
                 <div>
                   <h2 className="text-lg font-semibold text-white">AI Research Agent</h2>
-                  <p className="text-sm text-gray-400">{chainName} • $0.01 per query</p>
+                  <p className="text-sm text-gray-400">{chainName} • Pay per query</p>
                 </div>
               </div>
             </div>
@@ -274,11 +277,19 @@ export default function Home() {
                     )}
                   </div>
 
-                  {/* Price */}
+                  {/* Amount Input */}
                   <div className="flex items-center justify-between py-2">
                     <span className="text-gray-400">Amount</span>
                     <div className="flex items-center gap-2">
-                      <span className="text-xl font-bold text-white">0.01</span>
+                      <input
+                        type="number"
+                        value={amount}
+                        onChange={(e) => setAmount(e.target.value)}
+                        min="0.001"
+                        step="0.01"
+                        className="w-24 px-3 py-1.5 bg-gray-800 border border-gray-600 rounded-lg text-white text-right text-lg font-bold focus:outline-none focus:border-green-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        disabled={isLoading}
+                      />
                       <span className="text-sm text-gray-500">USDC</span>
                     </div>
                   </div>
@@ -293,7 +304,7 @@ export default function Home() {
                   {/* Action Button */}
                   <button
                     onClick={handlePayAgent}
-                    disabled={isLoading || nexusLoading || !hasEnoughAnywhere}
+                    disabled={isLoading || nexusLoading || !hasEnoughAnywhere || !isValidAmount}
                     className="w-full py-4 bg-green-600 hover:bg-green-500 text-white font-semibold rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isLoading ? (
@@ -305,7 +316,7 @@ export default function Home() {
                         {phase === 'bridging' ? 'Bridging via Nexus...' : status === 'signing' ? 'Sign in wallet...' : 'Verifying...'}
                       </span>
                     ) : (
-                      'Pay Agent'
+                      `Pay ${amount} USDC`
                     )}
                   </button>
 
