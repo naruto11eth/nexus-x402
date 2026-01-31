@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useAccount } from 'wagmi';
 import { ConnectButton } from '@rainbow-me/rainbowkit';
 import { useNexus } from '@/components/nexus/NexusProvider';
 import { useX402Payment } from '@/hooks/use-x402-payment';
-import { type SUPPORTED_CHAINS_IDS, type SUPPORTED_TOKENS } from '@avail-project/nexus-core';
+import { type SUPPORTED_CHAINS_IDS, type SUPPORTED_TOKENS, NEXUS_EVENTS } from '@avail-project/nexus-core';
 
 // Chain ID to network mapping
 const CHAIN_TO_NETWORK: Record<number, string> = {
@@ -24,15 +24,23 @@ const CHAIN_NAMES: Record<number, string> = {
 
 type PaymentPhase = 'idle' | 'bridging' | 'paying' | 'success' | 'error';
 
+type BridgeStep = {
+  type: string;
+  status: 'pending' | 'active' | 'complete';
+  label: string;
+};
+
 export default function Home() {
   const { isConnected, chain, address } = useAccount();
-  const { nexusSDK, bridgableBalance, loading: nexusLoading, fetchBridgableBalance } = useNexus();
+  const { nexusSDK, bridgableBalance, loading: nexusLoading, fetchBridgableBalance, intent, allowance } = useNexus();
   const { signAndVerifyPayment, status, error, reset } = useX402Payment();
 
   const [phase, setPhase] = useState<PaymentPhase>('idle');
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [usedBridge, setUsedBridge] = useState(false);
   const [amount, setAmount] = useState('0.01');
+  const [bridgeSteps, setBridgeSteps] = useState<BridgeStep[]>([]);
+  const [bridgeStatus, setBridgeStatus] = useState<string>('');
 
   const chainId = chain?.id ?? 84532;
   const chainName = CHAIN_NAMES[chainId] ?? chain?.name ?? 'Unknown';
@@ -60,6 +68,34 @@ export default function Home() {
   // Calculate how much needs to be bridged (shortfall + ~1% buffer for fees)
   const shortfall = paymentAmount - currentBalance;
   const bridgeAmount = needsBridge ? Math.ceil((shortfall * 1.02) * 100) / 100 : 0; // Round up to 2 decimals
+
+  // Auto-approve intent when it's created (for agentic flow)
+  useEffect(() => {
+    if (phase === 'bridging' && intent.current && !allowance.current) {
+      console.log('[Bridge] Auto-approving intent...');
+      setBridgeStatus('Confirming bridge intent...');
+      // Small delay to show the step, then auto-approve
+      const timer = setTimeout(() => {
+        intent.current?.allow();
+      }, 500);
+      return () => clearTimeout(timer);
+    }
+  }, [phase, intent.current]);
+
+  // Auto-approve allowance when requested (for agentic flow)
+  useEffect(() => {
+    if (phase === 'bridging' && allowance.current) {
+      const sources = allowance.current.sources || [];
+      console.log('[Bridge] Auto-approving allowance for', sources.length, 'sources');
+      setBridgeStatus('Approving token allowance...');
+      // Auto-approve with 'min' for all sources
+      const timer = setTimeout(() => {
+        const minChoices = sources.map(() => 'min');
+        allowance.current?.allow(minChoices);
+      }, 500);
+      return () => clearTimeout(timer);
+    }
+  }, [phase, allowance.current]);
 
   const executePayment = useCallback(async () => {
     setPaymentError(null);
@@ -97,6 +133,8 @@ export default function Home() {
       // Bridge only the shortfall (what's needed beyond current chain balance)
       const amountToBridge = bridgeAmount.toFixed(6);
       console.log(`[Bridge] Need ${paymentAmount} USDC, have ${currentBalance} on chain, bridging ${amountToBridge}`);
+      setBridgeStatus('Preparing bridge...');
+      setBridgeSteps([]);
 
       const formattedAmount = nexusSDK.convertTokenReadableAmountToBigInt(
         amountToBridge,
@@ -104,30 +142,71 @@ export default function Home() {
         chainId as SUPPORTED_CHAINS_IDS
       );
 
-      const bridgeTxn = await nexusSDK.bridge({
-        token: 'USDC' as SUPPORTED_TOKENS,
-        amount: formattedAmount,
-        toChainId: chainId as SUPPORTED_CHAINS_IDS,
-        recipient: address,
-      });
+      const bridgeTxn = await nexusSDK.bridge(
+        {
+          token: 'USDC' as SUPPORTED_TOKENS,
+          amount: formattedAmount,
+          toChainId: chainId as SUPPORTED_CHAINS_IDS,
+          recipient: address,
+        },
+        {
+          onEvent: (event) => {
+            console.log('[Bridge Event]', event.name, event.args);
+
+            if (event.name === NEXUS_EVENTS.STEPS_LIST) {
+              const steps = Array.isArray(event.args) ? event.args : [];
+              setBridgeSteps(steps.map((s: { type: string }) => ({
+                type: s.type,
+                status: 'pending' as const,
+                label: formatStepLabel(s.type),
+              })));
+            }
+
+            if (event.name === NEXUS_EVENTS.STEP_COMPLETE) {
+              const stepType = event.args?.type;
+              setBridgeSteps(prev => prev.map(s =>
+                s.type === stepType ? { ...s, status: 'complete' as const } : s
+              ));
+              setBridgeStatus(formatStepLabel(stepType) + ' ✓');
+            }
+          },
+        }
+      );
 
       if (!bridgeTxn) {
         throw new Error('Bridge transaction rejected');
       }
 
       setUsedBridge(true);
+      setBridgeStatus('Bridge complete!');
 
       // Refresh balance after bridge
       await fetchBridgableBalance();
 
       // Now execute payment
       setPhase('paying');
+      setBridgeStatus('');
+      setBridgeSteps([]);
       await executePayment();
     } catch (err) {
       setPhase('error');
+      setBridgeStatus('');
+      setBridgeSteps([]);
       setPaymentError(err instanceof Error ? err.message : 'Bridge failed');
     }
   }, [nexusSDK, address, chainId, bridgeAmount, paymentAmount, currentBalance, fetchBridgableBalance, executePayment]);
+
+  // Helper to format step labels
+  const formatStepLabel = (type: string): string => {
+    const labels: Record<string, string> = {
+      'APPROVAL': 'Token approval',
+      'INTENT_HASH_SIGNED': 'Signing intent',
+      'DEPOSIT': 'Depositing funds',
+      'WAIT_FOR_SETTLEMENT': 'Waiting for settlement',
+      'SETTLED': 'Settled',
+    };
+    return labels[type] || type.replace(/_/g, ' ').toLowerCase();
+  };
 
   const handlePayAgent = useCallback(async () => {
     setPaymentError(null);
@@ -328,6 +407,50 @@ export default function Home() {
                       `Pay ${amount} USDC`
                     )}
                   </button>
+
+                  {/* Bridge Progress */}
+                  {phase === 'bridging' && (
+                    <div className="p-4 bg-orange-500/10 border border-orange-500/20 rounded-lg space-y-3">
+                      <div className="flex items-center gap-2 text-orange-400">
+                        <svg className="w-4 h-4 animate-pulse" fill="currentColor" viewBox="0 0 20 20">
+                          <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z" clipRule="evenodd" />
+                        </svg>
+                        <span className="text-sm font-medium">Bridging {bridgeAmount.toFixed(2)} USDC</span>
+                      </div>
+
+                      {bridgeStatus && (
+                        <p className="text-xs text-gray-400">{bridgeStatus}</p>
+                      )}
+
+                      {bridgeSteps.length > 0 && (
+                        <div className="space-y-2">
+                          {bridgeSteps.map((step, i) => (
+                            <div key={step.type} className="flex items-center gap-2 text-xs">
+                              {step.status === 'complete' ? (
+                                <svg className="w-4 h-4 text-green-400" fill="currentColor" viewBox="0 0 20 20">
+                                  <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
+                                </svg>
+                              ) : step.status === 'active' ? (
+                                <svg className="w-4 h-4 text-orange-400 animate-spin" fill="none" viewBox="0 0 24 24">
+                                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                                </svg>
+                              ) : (
+                                <div className="w-4 h-4 rounded-full border border-gray-600" />
+                              )}
+                              <span className={step.status === 'complete' ? 'text-green-400' : 'text-gray-400'}>
+                                {step.label}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <p className="text-xs text-gray-500">
+                        Check your wallet for signature requests
+                      </p>
+                    </div>
+                  )}
 
                   {phase === 'error' && (
                     <button
