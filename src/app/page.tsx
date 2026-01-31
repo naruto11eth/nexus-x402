@@ -50,10 +50,16 @@ export default function Home() {
   }, [breakdown, chainId]);
 
   const paymentAmount = parseFloat(amount) || 0;
-  const hasEnoughOnChain = parseFloat(currentChainBalance) >= paymentAmount;
-  const hasEnoughAnywhere = parseFloat(unifiedBalance) >= paymentAmount;
+  const currentBalance = parseFloat(currentChainBalance);
+  const totalBalance = parseFloat(unifiedBalance);
+  const hasEnoughOnChain = currentBalance >= paymentAmount;
+  const hasEnoughAnywhere = totalBalance >= paymentAmount;
   const needsBridge = !hasEnoughOnChain && hasEnoughAnywhere;
   const isValidAmount = paymentAmount > 0;
+
+  // Calculate how much needs to be bridged (shortfall + ~1% buffer for fees)
+  const shortfall = paymentAmount - currentBalance;
+  const bridgeAmount = needsBridge ? Math.ceil((shortfall * 1.02) * 100) / 100 : 0; // Round up to 2 decimals
 
   const executePayment = useCallback(async () => {
     setPaymentError(null);
@@ -88,9 +94,12 @@ export default function Home() {
     setUsedBridge(false);
 
     try {
-      // Bridge USDC to current chain
+      // Bridge only the shortfall (what's needed beyond current chain balance)
+      const amountToBridge = bridgeAmount.toFixed(6);
+      console.log(`[Bridge] Need ${paymentAmount} USDC, have ${currentBalance} on chain, bridging ${amountToBridge}`);
+
       const formattedAmount = nexusSDK.convertTokenReadableAmountToBigInt(
-        amount,
+        amountToBridge,
         'USDC' as SUPPORTED_TOKENS,
         chainId as SUPPORTED_CHAINS_IDS
       );
@@ -118,7 +127,7 @@ export default function Home() {
       setPhase('error');
       setPaymentError(err instanceof Error ? err.message : 'Bridge failed');
     }
-  }, [nexusSDK, address, chainId, amount, fetchBridgableBalance, executePayment]);
+  }, [nexusSDK, address, chainId, bridgeAmount, paymentAmount, currentBalance, fetchBridgableBalance, executePayment]);
 
   const handlePayAgent = useCallback(async () => {
     setPaymentError(null);
@@ -271,7 +280,7 @@ export default function Home() {
                     {!hasEnoughOnChain && (
                       <p className="text-xs text-gray-500 mt-1">
                         {needsBridge
-                          ? 'Will auto-bridge from other chains'
+                          ? `Will auto-bridge ~${bridgeAmount.toFixed(2)} USDC from other chains`
                           : 'Insufficient balance on any chain'}
                       </p>
                     )}
