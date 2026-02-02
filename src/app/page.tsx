@@ -22,6 +22,10 @@ const CHAIN_NAMES: Record<number, string> = {
   11155420: 'OP Sepolia',
 };
 
+// Supported chains for Nexus bridging (testnet mode)
+// The SDK is initialized in testnet mode, so only testnet chains are supported
+const SUPPORTED_BRIDGE_CHAINS = [84532, 11155420]; // Base Sepolia, OP Sepolia
+
 type PaymentPhase = 'idle' | 'bridging' | 'paying' | 'success' | 'error';
 
 type BridgeStep = {
@@ -64,6 +68,10 @@ export default function Home() {
   const hasEnoughAnywhere = totalBalance >= paymentAmount;
   const needsBridge = !hasEnoughOnChain && hasEnoughAnywhere;
   const isValidAmount = paymentAmount > 0;
+
+  // Check if current chain is supported for bridging
+  const isChainSupported = SUPPORTED_BRIDGE_CHAINS.includes(chainId);
+  const isUnsupportedChainError = !isChainSupported && needsBridge;
 
   // Calculate how much needs to be bridged (shortfall + ~1% buffer for fees)
   const shortfall = paymentAmount - currentBalance;
@@ -342,21 +350,29 @@ export default function Home() {
 
                   {/* Current Chain Status */}
                   <div className={`p-3 rounded-lg border ${
-                    hasEnoughOnChain
-                      ? 'border-green-500/30 bg-green-500/5'
-                      : needsBridge
-                        ? 'border-orange-500/30 bg-orange-500/5'
-                        : 'border-red-500/30 bg-red-500/5'
+                    isUnsupportedChainError
+                      ? 'border-red-500/30 bg-red-500/5'
+                      : hasEnoughOnChain
+                        ? 'border-green-500/30 bg-green-500/5'
+                        : needsBridge
+                          ? 'border-orange-500/30 bg-orange-500/5'
+                          : 'border-red-500/30 bg-red-500/5'
                   }`}>
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-gray-400">On {chainName}</span>
                       <span className={`text-sm font-medium ${
-                        hasEnoughOnChain ? 'text-green-400' : 'text-orange-400'
+                        isUnsupportedChainError
+                          ? 'text-red-400'
+                          : hasEnoughOnChain ? 'text-green-400' : 'text-orange-400'
                       }`}>
                         {parseFloat(currentChainBalance).toFixed(2)} USDC
                       </span>
                     </div>
-                    {!hasEnoughOnChain && (
+                    {isUnsupportedChainError ? (
+                      <p className="text-xs text-red-400 mt-1">
+                        Bridging not supported on {chainName}. Switch to Base Sepolia or OP Sepolia.
+                      </p>
+                    ) : !hasEnoughOnChain && (
                       <p className="text-xs text-gray-500 mt-1">
                         {needsBridge
                           ? `Will auto-bridge ~${bridgeAmount.toFixed(2)} USDC from other chains`
@@ -392,7 +408,7 @@ export default function Home() {
                   {/* Action Button */}
                   <button
                     onClick={handlePayAgent}
-                    disabled={isLoading || nexusLoading || !hasEnoughAnywhere || !isValidAmount}
+                    disabled={isLoading || nexusLoading || !hasEnoughAnywhere || !isValidAmount || isUnsupportedChainError}
                     className="w-full py-4 bg-green-600 hover:bg-green-500 text-white font-semibold rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isLoading ? (
