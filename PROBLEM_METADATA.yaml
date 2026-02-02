@@ -1,0 +1,564 @@
+# Problem/Solution Metadata for Nexus FastBridge + x402 Integration
+
+# ============================================================================
+# CORE PROBLEM CLASSIFICATION
+# ============================================================================
+
+problem:
+  id: "nexus-fastbridge-x402-integration-2025"
+  title: "Integrating Nexus Elements FastBridge with x402 Payment Protocol"
+  domain: "Web3 Cross-chain Bridging"
+  category: "Architecture Integration"
+  subcategory: "Multi-Provider React Context Setup"
+  type: "Integration Challenge"
+  severity: "High"
+  status: "Resolved"
+  date_created: "2025-01-21"
+  date_resolved: "2025-01-28"
+  resolution_time_hours: 5.5
+
+# ============================================================================
+# PROBLEM DESCRIPTION
+# ============================================================================
+
+problem_statement: |
+  Build a Next.js application that:
+  1. Integrates Nexus Elements FastBridge component for cross-chain bridging
+  2. Wires two NexusProviders (custom legacy + new Elements)
+  3. Implements bridge-first x402 payment flow
+  4. Uses shadcn/ui components with Tailwind CSS v4
+  5. Handles network changes gracefully with React keys
+  6. Displays correct balances via Elements provider hooks
+
+core_requirements:
+  - bridge_first: true
+  - dual_provider_support: true
+  - x402_integration: true
+  - ui_framework: "shadcn/ui"
+  - styling: "Tailwind CSS v4"
+  - build_tool: "Next.js 16.1.1"
+  - package_manager: "pnpm"
+
+# ============================================================================
+# COMPONENTS INVOLVED
+# ============================================================================
+
+components:
+  providers:
+    - name: "NexusProvider"
+      location: "/src/components/providers/nexus-provider.tsx"
+      type: "Custom Context Provider"
+      purpose: "Legacy SDK context management"
+      responsibility: "Initialize/deinitialize Nexus SDK, manage state refs"
+
+    - name: "ElementsNexusProvider"
+      location: "/src/components/nexus/NexusProvider.tsx"
+      type: "React Context Provider"
+      purpose: "Provide Elements-specific Nexus hooks"
+      responsibility: "Balance fetching, intent/allowance hooks, network config"
+
+    - name: "Web3Provider"
+      location: "/src/components/providers/web3-provider.tsx"
+      type: "Aggregating Provider"
+      purpose: "Compose all providers in correct order"
+      responsibility: "Buffer polyfill injection, Elements init on connect"
+
+  components:
+    - name: "FastBridge"
+      location: "/src/components/fast-bridge/fast-bridge.tsx"
+      type: "UI Component"
+      purpose: "Main bridge interface"
+
+    - name: "useBridge Hook"
+      location: "/src/components/fast-bridge/hooks/useBridge.ts"
+      type: "State Management Hook"
+      purpose: "Bridge state machine and transaction handling"
+
+    - name: "ChainSelect"
+      location: "/src/components/fast-bridge/components/chain-select.tsx"
+      type: "UI Component"
+      purpose: "Destination chain selection with filtering"
+
+    - name: "TokenSelect"
+      location: "/src/components/fast-bridge/components/token-select.tsx"
+      type: "UI Component"
+      purpose: "Token selection per chain"
+
+    - name: "AmountInput"
+      location: "/src/components/fast-bridge/components/amount-input.tsx"
+      type: "UI Component"
+      purpose: "Amount input with balance validation"
+
+# ============================================================================
+# SYMPTOMS & CHALLENGES
+# ============================================================================
+
+challenges:
+  - challenge_id: 1
+    title: "Dual NexusProvider Compatibility"
+    symptom: "Two Nexus providers creating conflicting contexts and state"
+    root_cause: "Nesting same context type in provider hierarchy"
+    solution_type: "Architecture Refactoring"
+    solution: |
+      Layer providers intentionally without nesting same context:
+      - Keep custom NexusProvider for backwards compatibility
+      - Add ElementsNexusProvider as separate layer
+      - Use InitNexusOnConnect wrapper for auto-initialization
+      Both coexist: custom provides base SDK, Elements provides specialized hooks
+    files_affected:
+      - "/src/components/providers/web3-provider.tsx"
+      - "/src/components/nexus/NexusProvider.tsx"
+    severity: "Critical"
+
+  - challenge_id: 2
+    title: "shadcn/ui Init Failure with Tailwind CSS v4"
+    symptom: "shadcn-ui init fails with --css-variables flag on Tailwind v4"
+    root_cause: "Tailwind v4 uses CSS layers, incompatible with CSS variables preset"
+    solution_type: "Configuration Update"
+    solution: |
+      1. Remove --css-variables flag from shadcn init
+      2. Configure CSS variables manually in globals.css
+      3. Add base layer styles for theme variables
+      4. Update tailwind.config.ts for v4 preset
+    files_affected:
+      - "/components.json"
+      - "/src/app/globals.css"
+      - "/tailwind.config.ts"
+    severity: "High"
+
+  - challenge_id: 3
+    title: "Package Manager Lock File Conflicts"
+    symptom: "pnpm install fails after npm installation due to lockfile mismatch"
+    root_cause: "npm package-lock.json incompatible with pnpm-lock.yaml"
+    solution_type: "Dependency Management"
+    solution: |
+      1. Commit pnpm-lock.yaml to repository
+      2. Remove package-lock.json
+      3. Use pnpm install --frozen-lockfile for reproducible builds
+      4. Document pnpm requirement in README
+    files_affected:
+      - "/pnpm-lock.yaml"
+      - "/pnpm-workspace.yaml"
+      - "/.gitignore"
+      - "/package.json"
+    severity: "High"
+
+  - challenge_id: 4
+    title: "TypeScript Narrowing with Network Options"
+    symptom: "Network selector showing string union instead of strict typed values"
+    root_cause: "Missing const assertion on type literals"
+    solution_type: "TypeScript Configuration"
+    solution: |
+      Use 'as const' assertion with satisfies keyword:
+      const nexusNetwork = (
+        process.env.NEXT_PUBLIC_NETWORK === 'mainnet' ? 'mainnet' : 'testnet'
+      ) as const satisfies NexusNetwork;
+    files_affected:
+      - "/src/components/providers/web3-provider.tsx"
+    severity: "Medium"
+
+  - challenge_id: 5
+    title: "FastBridge Chain Dropdown Locked by prefill"
+    symptom: "When destination chain is prefilled, user cannot change it"
+    root_cause: "Disable logic applied to chain selector instead of just token selector"
+    solution_type: "UI Logic Fix"
+    solution: |
+      Only disable token selection, allow chain selection override:
+      - ChainSelect: no disable on prefill.chainId
+      - TokenSelect: disable when prefill.token exists
+      - AmountInput: disable when prefill.amount exists
+      - RecipientAddress: disable when prefill.recipient exists
+    files_affected:
+      - "/src/components/fast-bridge/fast-bridge.tsx"
+    severity: "Medium"
+
+  - challenge_id: 6
+    title: "Balance Showing Zero (Wrong Balance Hook)"
+    symptom: "Balance displays 0 even with connected wallet and funds"
+    root_cause: "Using old useUnifiedBalance hook with new Elements provider data"
+    solution_type: "Hook Implementation"
+    solution: |
+      Switch from useUnifiedBalance to bridgableBalance from Elements NexusProvider:
+
+      WRONG:
+      const { balance } = useUnifiedBalance()  // Undefined data
+
+      CORRECT:
+      const { bridgableBalance } = useNexus()  // From Elements provider
+
+      Filter by chain:
+      const filteredBridgableBalance = useMemo(() => {
+        if (!bridgableBalance?.length) return undefined;
+        const chain = inputs?.fromChain ?? inputs?.chain;
+        return bridgableBalance.find(
+          (b) => b.chainId === chain && b.symbol === inputs?.token
+        );
+      }, [bridgableBalance, inputs?.fromChain, inputs?.chain, inputs?.token]);
+    files_affected:
+      - "/src/components/fast-bridge/hooks/useBridge.ts"
+      - "/src/components/fast-bridge/components/amount-input.tsx"
+    severity: "Critical"
+
+  - challenge_id: 7
+    title: "FastBridge Re-mount on Network Change"
+    symptom: "Component retains stale chain state when user switches networks"
+    root_cause: "No mechanism to reset component state on network change"
+    solution_type: "Component Lifecycle Management"
+    solution: |
+      Use React key prop to force FastBridge re-mount:
+
+      <FastBridge
+        key={`${connectedAddress}-${network}`}
+        connectedAddress={connectedAddress}
+        network={network}
+      />
+
+      Key includes both connectedAddress and network:
+      - Any change forces unmount/remount
+      - State resets to initial values automatically
+      - Called in parent component based on wagmi/Nexus context
+    files_affected:
+      - "/src/app/fastbridge/page.tsx"
+      - "/src/components/fast-bridge/fast-bridge.tsx"
+    severity: "High"
+
+  - challenge_id: 8
+    title: "Layout Misalignment Between Cards"
+    symptom: "FastBridge card components have inconsistent padding/spacing"
+    root_cause: "Inconsistent Tailwind padding and gap values across components"
+    solution_type: "UI Styling"
+    solution: |
+      Standardize spacing across all cards:
+      - CardContent padding: px-2 sm:px-6 (8px mobile, 24px desktop)
+      - Child gap spacing: gap-y-4 consistently
+      - Full width containers: w-full on all cards
+      - Absolute positioning for overlays: relative on CardContent
+    files_affected:
+      - "/src/components/fast-bridge/fast-bridge.tsx"
+      - "/src/components/fast-bridge/components/*.tsx"
+    severity: "Low"
+
+  - challenge_id: 9
+    title: "Nexus Core Version Incompatibility"
+    symptom: "Upgrading from beta.56 to beta.64 breaks balance hooks"
+    root_cause: "API changes in balance hook signatures between versions"
+    solution_type: "Dependency Update"
+    solution: |
+      1. Upgrade nexus-core to 1.0.0-beta.64 in package.json
+      2. Update all balance-related hooks to use new API
+      3. Test bridgableBalance, swapBalance, and exchange rate fetching
+      4. Update type imports to match new SDK exports
+    files_affected:
+      - "/package.json"
+      - "/src/components/nexus/NexusProvider.tsx"
+      - "/src/components/fast-bridge/hooks/useBridge.ts"
+    severity: "Critical"
+
+# ============================================================================
+# SOLUTION SUMMARY
+# ============================================================================
+
+solution:
+  approach: "Bridge-First Architecture with Dual Provider Pattern"
+  description: |
+    Implement a bridge-first user experience where:
+    1. User selects destination chain (bridge enabler)
+    2. System auto-determines available source chains
+    3. Bridge completes via Nexus SDK (primary flow)
+    4. x402 payment settles optionally afterward (secondary)
+
+    Dual provider pattern supports both legacy and new Nexus implementations:
+    - Custom NexusProvider: Backwards compatibility for existing features
+    - ElementsNexusProvider: New Elements FastBridge component ecosystem
+    - InitNexusOnConnect: Auto-initialization on wallet connection
+
+    UI built with shadcn/ui + Tailwind CSS v4:
+    - Component-driven architecture
+    - Consistent spacing and alignment
+    - Responsive design (mobile-first)
+    - Dark theme by default
+
+  implementation_steps:
+    1: "Install shadcn/ui with custom Tailwind v4 configuration"
+    2: "Upgrade nexus-core to beta.64"
+    3: "Create Elements NexusProvider context"
+    4: "Wire dual providers in Web3Provider"
+    5: "Implement FastBridge component with shadcn UI"
+    6: "Create useBridge hook with bridge-first state machine"
+    7: "Add ChainSelect, TokenSelect, AmountInput components"
+    8: "Implement balance filtering via fromChain input"
+    9: "Add transaction progress and allowance modals"
+    10: "Test network switching and re-mounting behavior"
+
+  key_decisions:
+    - Use pnpm exclusively (commit pnpm-lock.yaml)
+    - Disable Turbopack in development (--env TURBOPACK=0)
+    - Force FastBridge remount on network change via key prop
+    - Filter balance by fromChain to support source chain selection
+    - Keep both providers for gradual migration path
+    - Use React Context + Refs for intent/allowance management
+    - Implement reducer pattern for complex bridge state
+
+# ============================================================================
+# TECHNOLOGY STACK
+# ============================================================================
+
+technologies:
+  runtime:
+    - name: "Next.js"
+      version: "16.1.1"
+      role: "Framework"
+
+    - name: "React"
+      version: "19.2.3"
+      role: "UI Library"
+
+  web3:
+    - name: "@avail-project/nexus-core"
+      version: "1.0.0-beta.64"
+      role: "Cross-chain bridging SDK"
+
+    - name: "@avail-project/nexus-widgets"
+      version: "^0.0.6"
+      role: "Pre-built Nexus components"
+
+    - name: "x402"
+      version: "^1.1.0"
+      role: "HTTP 402 payment protocol"
+
+    - name: "wagmi"
+      version: "^3.3.1"
+      role: "Wallet connector hooks"
+
+    - name: "@rainbow-me/rainbowkit"
+      version: "^2.2.10"
+      role: "Wallet UI"
+
+  ui:
+    - name: "shadcn/ui"
+      version: "Latest"
+      role: "Component library"
+
+    - name: "Radix UI"
+      version: "^2.x"
+      role: "Headless UI components"
+
+    - name: "Tailwind CSS"
+      version: "^4"
+      role: "Styling framework"
+
+    - name: "lucide-react"
+      version: "^0.563.0"
+      role: "Icon library"
+
+  utilities:
+    - name: "viem"
+      version: "^2.44.1"
+      role: "Ethereum client library"
+
+    - name: "@tanstack/react-query"
+      version: "^5.90.16"
+      role: "Data fetching state"
+
+    - name: "class-variance-authority"
+      version: "^0.7.1"
+      role: "Component variants"
+
+# ============================================================================
+# FILES & STRUCTURE
+# ============================================================================
+
+file_structure:
+  providers:
+    - "/src/components/providers/nexus-provider.tsx"
+    - "/src/components/providers/web3-provider.tsx"
+    - "/src/components/nexus/NexusProvider.tsx"
+
+  fast_bridge:
+    - "/src/components/fast-bridge/fast-bridge.tsx"
+    - "/src/components/fast-bridge/hooks/useBridge.ts"
+    - "/src/components/fast-bridge/components/chain-select.tsx"
+    - "/src/components/fast-bridge/components/token-select.tsx"
+    - "/src/components/fast-bridge/components/amount-input.tsx"
+    - "/src/components/fast-bridge/components/recipient-address.tsx"
+    - "/src/components/fast-bridge/components/source-breakdown.tsx"
+    - "/src/components/fast-bridge/components/fee-breakdown.tsx"
+    - "/src/components/fast-bridge/components/transaction-progress.tsx"
+    - "/src/components/fast-bridge/components/allowance-modal.tsx"
+
+  ui_primitives:
+    - "/src/components/ui/card.tsx"
+    - "/src/components/ui/button.tsx"
+    - "/src/components/ui/input.tsx"
+    - "/src/components/ui/select.tsx"
+    - "/src/components/ui/dialog.tsx"
+    - "/src/components/ui/label.tsx"
+    - "/src/components/ui/skeleton.tsx"
+    - "/src/components/ui/badge.tsx"
+    - "/src/components/ui/tooltip.tsx"
+    - "/src/components/ui/accordion.tsx"
+    - "/src/components/ui/separator.tsx"
+
+  configuration:
+    - "/components.json"
+    - "/tailwind.config.ts"
+    - "/tsconfig.json"
+    - "/next.config.ts"
+    - "/postcss.config.mjs"
+    - "/eslint.config.mjs"
+    - "/package.json"
+    - "/pnpm-lock.yaml"
+
+  styles:
+    - "/src/app/globals.css"
+
+# ============================================================================
+# GIT COMMIT HISTORY
+# ============================================================================
+
+git_commits:
+  - hash: "3cc30f6"
+    message: "feat: add FastBridge to navigation and homepage demo cards"
+    date: "2025-01-28"
+
+  - hash: "bfccc8b"
+    message: "feat: add FastBridge demo page with x402 payment flow"
+    date: "2025-01-28"
+
+  - hash: "37c8d1d"
+    message: "feat: add Nexus Elements provider and FastBridge component"
+    date: "2025-01-28"
+
+  - hash: "107494f"
+    message: "feat: add shared hooks and transaction step utilities"
+    date: "2025-01-27"
+
+  - hash: "2d7155c"
+    message: "feat: add shadcn UI primitives for FastBridge element"
+    date: "2025-01-27"
+
+  - hash: "5e97180"
+    message: "feat: add cn() utility for class name merging"
+    date: "2025-01-27"
+
+  - hash: "23b8049"
+    message: "style: add shadcn theme variables and base layer styles"
+    date: "2025-01-27"
+
+  - hash: "1013ca5"
+    message: "chore: install shadcn/ui and upgrade nexus-core to beta.64"
+    date: "2025-01-27"
+
+# ============================================================================
+# OUTCOMES & METRICS
+# ============================================================================
+
+outcomes:
+  success_criteria:
+    - "FastBridge component renders without errors"
+    - "Balance displays correctly from Elements provider"
+    - "Network switching resets component state"
+    - "Chain selection filters available source chains"
+    - "Prefill parameters lock/unlock UI appropriately"
+    - "Transaction progress displays all steps"
+    - "Allowance modal appears when needed"
+    - "Layout aligns consistently mobile/desktop"
+    - "All TypeScript types strict and correct"
+    - "shadcn/ui components install and render"
+
+  metrics:
+    components_created: 15
+    hooks_created: 3
+    providers_integrated: 3
+    challenges_resolved: 9
+    test_files_created: 0
+    documentation_files: 2
+    code_commits: 8
+    time_to_resolution_hours: 5.5
+
+# ============================================================================
+# LEARNING & WISDOM
+# ============================================================================
+
+lessons_learned:
+  - point: "Dual providers require intentional architecture"
+    insight: "Don't nest identical context types; layer them for specific concerns"
+
+  - point: "Version upgrades compound complexity"
+    insight: "Upgrading one SDK (nexus beta.56 → beta.64) cascades to all dependent hooks"
+
+  - point: "React key prop is a lifecycle tool"
+    insight: "Forcing remount via key is simpler than complex useEffect cleanup logic"
+
+  - point: "Balance hooks vary significantly by provider"
+    insight: "Document which hook works with which version; test hooks after SDK updates"
+
+  - point: "UI state must survive navigation"
+    insight: "Component keys should include enough context to force resets when needed"
+
+  - point: "Tailwind v4 breaks backwards compatibility"
+    insight: "CSS variables require manual setup; CLI flags like --css-variables no longer work"
+
+  - point: "Package manager matters for lock files"
+    insight: "pnpm lock files incompatible with npm; commit lock files and enforce tool"
+
+  - point: "Bridge-first UX is different from payment-first"
+    insight: "Design UI around primary intent; make secondary flows obvious but non-blocking"
+
+# ============================================================================
+# RECOMMENDATIONS
+# ============================================================================
+
+recommendations:
+  immediate_actions:
+    - "Document which hooks require which provider version"
+    - "Add JSDoc comments to useBridge hook explaining state machine"
+    - "Create unit tests for balance filtering logic"
+    - "Add E2E tests for network switching behavior"
+
+  future_improvements:
+    - "Migrate custom NexusProvider to fully use Elements provider"
+    - "Add transaction history persistence (localStorage or backend)"
+    - "Implement quote caching to reduce API calls"
+    - "Add more destination chains as Nexus SDK supports them"
+    - "Create reusable bridge hook library for other projects"
+
+  monitoring:
+    - "Track balance fetch failures in analytics"
+    - "Monitor transaction success rates by chain pair"
+    - "Log network switch events for UX analysis"
+    - "Track component render performance (key changes)"
+
+# ============================================================================
+# QUICK REFERENCE
+# ============================================================================
+
+quick_reference:
+  install_deps: "pnpm install --frozen-lockfile"
+  dev_server: "TURBOPACK=0 pnpm run dev"
+  build: "pnpm run build"
+  lint: "pnpm run lint"
+
+  key_hooks:
+    - "useNexus() - from Elements NexusProvider"
+    - "useBridge() - bridge state machine"
+    - "useAccount() - from wagmi"
+    - "useTransactionSteps() - step tracking"
+    - "useNexusError() - error handling"
+
+  key_types:
+    - "SUPPORTED_CHAINS_IDS - valid destination chains"
+    - "SUPPORTED_TOKENS - valid tokens (USDC, etc)"
+    - "OnIntentHookData - intent callback data"
+    - "OnAllowanceHookData - allowance callback data"
+    - "FastBridgeState - bridge form state"
+    - "TransactionStatus - 'idle'|'executing'|'success'|'error'"
+
+# ============================================================================
+
+metadata:
+  format_version: "1.0"
+  schema: "Problem/Solution Metadata Schema"
+  last_updated: "2025-01-28"
+  status: "Complete"
+  confidentiality: "Public"

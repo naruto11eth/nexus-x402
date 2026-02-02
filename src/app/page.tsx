@@ -3,7 +3,7 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { useAccount } from 'wagmi';
 import { ConnectButton } from '@rainbow-me/rainbowkit';
-import { useNexus } from '@/components/nexus/NexusProvider';
+import { useDualNexus } from '@/components/providers/dual-nexus-provider';
 import { useX402Payment } from '@/hooks/use-x402-payment';
 import { type SUPPORTED_CHAINS_IDS, type SUPPORTED_TOKENS, NEXUS_EVENTS } from '@avail-project/nexus-core';
 
@@ -36,7 +36,14 @@ type BridgeStep = {
 
 export default function Home() {
   const { isConnected, chain, address } = useAccount();
-  const { nexusSDK, bridgableBalance, loading: nexusLoading, fetchBridgableBalance, intent, allowance, network } = useNexus();
+  const {
+    getBalanceForNetwork,
+    getSDKForNetwork,
+    refreshBalances,
+    intent,
+    allowance,
+    isMainnetChain,
+  } = useDualNexus();
   const { signAndVerifyPayment, status, error, reset } = useX402Payment();
 
   const [phase, setPhase] = useState<PaymentPhase>('idle');
@@ -49,6 +56,11 @@ export default function Home() {
   const chainId = chain?.id ?? 84532;
   const chainName = CHAIN_NAMES[chainId] ?? chain?.name ?? 'Unknown';
   const networkName = CHAIN_TO_NETWORK[chainId] ?? 'base-sepolia';
+
+  // Get the correct SDK and balance for the connected chain's network
+  const nexusSDK = getSDKForNetwork(chainId);
+  const { balance: bridgableBalance, loading: nexusLoading } = getBalanceForNetwork(chainId);
+  const isMainnet = isMainnetChain(chainId);
 
   // Get USDC balance info
   const usdcAsset = bridgableBalance?.find((b) => b.symbol === 'USDC');
@@ -69,11 +81,11 @@ export default function Home() {
   const needsBridge = !hasEnoughOnChain && hasEnoughAnywhere;
   const isValidAmount = paymentAmount > 0;
 
-  // Check if current chain is supported for bridging based on SDK network mode
-  const supportedChains = network === 'mainnet' ? MAINNET_BRIDGE_CHAINS : TESTNET_BRIDGE_CHAINS;
+  // Check if current chain is supported for bridging based on connected chain's network
+  const supportedChains = isMainnet ? MAINNET_BRIDGE_CHAINS : TESTNET_BRIDGE_CHAINS;
   const isChainSupported = supportedChains.includes(chainId);
   const isUnsupportedChainError = !isChainSupported && needsBridge;
-  const supportedChainNames = network === 'mainnet' ? 'Base or Optimism' : 'Base Sepolia or OP Sepolia';
+  const supportedChainNames = isMainnet ? 'Base or Optimism' : 'Base Sepolia or OP Sepolia';
 
   // Calculate how much needs to be bridged (shortfall + ~1% buffer for fees)
   const shortfall = paymentAmount - currentBalance;
@@ -191,7 +203,7 @@ export default function Home() {
       setBridgeStatus('Bridge complete!');
 
       // Refresh balance after bridge
-      await fetchBridgableBalance();
+      await refreshBalances();
 
       // Now execute payment
       setPhase('paying');
@@ -204,7 +216,7 @@ export default function Home() {
       setBridgeSteps([]);
       setPaymentError(err instanceof Error ? err.message : 'Bridge failed');
     }
-  }, [nexusSDK, address, chainId, bridgeAmount, paymentAmount, currentBalance, fetchBridgableBalance, executePayment]);
+  }, [nexusSDK, address, chainId, bridgeAmount, paymentAmount, currentBalance, refreshBalances, executePayment]);
 
   // Helper to format step labels
   const formatStepLabel = (type: string): string => {

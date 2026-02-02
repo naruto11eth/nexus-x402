@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ConnectButton } from '@rainbow-me/rainbowkit';
 import { useAccount } from 'wagmi';
-import { useNexus } from '@/components/nexus/NexusProvider';
+import { useDualNexus } from '@/components/providers/dual-nexus-provider';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Home' },
@@ -12,9 +12,12 @@ const NAV_ITEMS = [
 
 function ChainBalance() {
   const { address, chain } = useAccount();
-  const { bridgableBalance, loading } = useNexus();
+  const { getBalanceForNetwork } = useDualNexus();
 
   if (!address || !chain) return null;
+
+  const { balance: bridgableBalance, loading } = getBalanceForNetwork(chain.id);
+
   if (loading) return <span className="text-gray-400 text-sm">...</span>;
 
   // Get balance for current chain from breakdown

@@ -1,11 +1,13 @@
 'use client';
 
-import { type ReactNode, createContext, useContext, useEffect, useState } from 'react';
+import { type ReactNode, createContext, useContext, useEffect, useState, useRef, type RefObject } from 'react';
 import { useAccount } from 'wagmi';
 import {
   type EthereumProvider,
   NexusSDK,
   type UserAsset,
+  type OnIntentHookData,
+  type OnAllowanceHookData,
 } from '@avail-project/nexus-core';
 
 interface DualNexusContextType {
@@ -16,7 +18,12 @@ interface DualNexusContextType {
   mainnetLoading: boolean;
   testnetLoading: boolean;
   getBalanceForNetwork: (chainId: number) => { balance: UserAsset[] | null; loading: boolean };
+  getSDKForNetwork: (chainId: number) => NexusSDK | null;
   refreshBalances: () => Promise<void>;
+  // Intent/allowance hooks for auto-approve flow
+  intent: RefObject<OnIntentHookData | null>;
+  allowance: RefObject<OnAllowanceHookData | null>;
+  isMainnetChain: (chainId: number) => boolean;
 }
 
 const DualNexusContext = createContext<DualNexusContextType | undefined>(undefined);
@@ -35,6 +42,26 @@ export function DualNexusProvider({ children }: { children: ReactNode }) {
   const [testnetLoading, setTestnetLoading] = useState(false);
   const [initialized, setInitialized] = useState(false);
 
+  // Intent/allowance refs for auto-approve flow
+  const intent = useRef<OnIntentHookData | null>(null);
+  const allowance = useRef<OnAllowanceHookData | null>(null);
+
+  const isMainnetChain = (chainId: number) => MAINNET_CHAIN_IDS.includes(chainId);
+
+  const getSDKForNetwork = (chainId: number) => {
+    return isMainnetChain(chainId) ? mainnetSDK : testnetSDK;
+  };
+
+  // Attach hooks to an SDK instance
+  const attachHooks = (sdk: NexusSDK) => {
+    sdk.setOnAllowanceHook((data: OnAllowanceHookData) => {
+      allowance.current = data;
+    });
+    sdk.setOnIntentHook((data: OnIntentHookData) => {
+      intent.current = data;
+    });
+  };
+
   // Initialize both SDKs when wallet connects
   useEffect(() => {
     if (!isConnected || !connector || initialized) return;
@@ -50,6 +77,7 @@ export function DualNexusProvider({ children }: { children: ReactNode }) {
         const mSDK = new NexusSDK({ network: 'mainnet', debug: false });
         await mSDK.initialize(provider);
         if (!cancelled) {
+          attachHooks(mSDK);
           setMainnetSDK(mSDK);
           const mBalance = await mSDK.getBalancesForBridge();
           setMainnetBalance(mBalance);
@@ -61,6 +89,7 @@ export function DualNexusProvider({ children }: { children: ReactNode }) {
         const tSDK = new NexusSDK({ network: 'testnet', debug: false });
         await tSDK.initialize(provider);
         if (!cancelled) {
+          attachHooks(tSDK);
           setTestnetSDK(tSDK);
           const tBalance = await tSDK.getBalancesForBridge();
           setTestnetBalance(tBalance);
@@ -135,7 +164,11 @@ export function DualNexusProvider({ children }: { children: ReactNode }) {
         mainnetLoading,
         testnetLoading,
         getBalanceForNetwork,
+        getSDKForNetwork,
         refreshBalances,
+        intent,
+        allowance,
+        isMainnetChain,
       }}
     >
       {children}
