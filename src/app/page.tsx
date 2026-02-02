@@ -22,9 +22,9 @@ const CHAIN_NAMES: Record<number, string> = {
   11155420: 'OP Sepolia',
 };
 
-// Supported chains for Nexus bridging (testnet mode)
-// The SDK is initialized in testnet mode, so only testnet chains are supported
-const SUPPORTED_BRIDGE_CHAINS = [84532, 11155420]; // Base Sepolia, OP Sepolia
+// Supported chains for Nexus bridging per network mode
+const MAINNET_BRIDGE_CHAINS = [8453, 10]; // Base, Optimism
+const TESTNET_BRIDGE_CHAINS = [84532, 11155420]; // Base Sepolia, OP Sepolia
 
 type PaymentPhase = 'idle' | 'bridging' | 'paying' | 'success' | 'error';
 
@@ -36,7 +36,7 @@ type BridgeStep = {
 
 export default function Home() {
   const { isConnected, chain, address } = useAccount();
-  const { nexusSDK, bridgableBalance, loading: nexusLoading, fetchBridgableBalance, intent, allowance } = useNexus();
+  const { nexusSDK, bridgableBalance, loading: nexusLoading, fetchBridgableBalance, intent, allowance, network } = useNexus();
   const { signAndVerifyPayment, status, error, reset } = useX402Payment();
 
   const [phase, setPhase] = useState<PaymentPhase>('idle');
@@ -69,9 +69,11 @@ export default function Home() {
   const needsBridge = !hasEnoughOnChain && hasEnoughAnywhere;
   const isValidAmount = paymentAmount > 0;
 
-  // Check if current chain is supported for bridging
-  const isChainSupported = SUPPORTED_BRIDGE_CHAINS.includes(chainId);
+  // Check if current chain is supported for bridging based on SDK network mode
+  const supportedChains = network === 'mainnet' ? MAINNET_BRIDGE_CHAINS : TESTNET_BRIDGE_CHAINS;
+  const isChainSupported = supportedChains.includes(chainId);
   const isUnsupportedChainError = !isChainSupported && needsBridge;
+  const supportedChainNames = network === 'mainnet' ? 'Base or Optimism' : 'Base Sepolia or OP Sepolia';
 
   // Calculate how much needs to be bridged (shortfall + ~1% buffer for fees)
   const shortfall = paymentAmount - currentBalance;
@@ -370,7 +372,7 @@ export default function Home() {
                     </div>
                     {isUnsupportedChainError ? (
                       <p className="text-xs text-red-400 mt-1">
-                        Bridging not supported on {chainName}. Switch to Base Sepolia or OP Sepolia.
+                        Bridging not supported on {chainName}. Switch to {supportedChainNames}.
                       </p>
                     ) : !hasEnoughOnChain && (
                       <p className="text-xs text-gray-500 mt-1">
