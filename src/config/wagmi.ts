@@ -4,8 +4,6 @@ import { getDefaultConfig } from '@rainbow-me/rainbowkit';
 import { http, fallback } from 'wagmi';
 import { mainnet, base, arbitrum, optimism, polygon, sepolia, baseSepolia, arbitrumSepolia, optimismSepolia } from 'wagmi/chains';
 
-const isMainnet = process.env.NEXT_PUBLIC_NETWORK === 'mainnet';
-
 // Public RPC endpoints with fallbacks for reliable balance fetching
 const createTransport = (urls: string[]) => fallback(urls.map(url => http(url)));
 
@@ -62,10 +60,8 @@ const allTransports = {
 export const config = getDefaultConfig({
   appName: 'Nexus x402 Demo',
   projectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || 'demo-project-id',
-  // Include both mainnet and testnet chains for demo flexibility
-  chains: isMainnet
-    ? [mainnet, base, arbitrum, optimism, polygon]
-    : [base, optimism, sepolia, baseSepolia, arbitrumSepolia, optimismSepolia],
-  transports: isMainnet ? mainnetTransports : allTransports,
+  // Include both mainnet and testnet chains for dual network support
+  chains: [base, optimism, baseSepolia, optimismSepolia],
+  transports: allTransports,
   ssr: true,
 });
