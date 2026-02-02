@@ -7,24 +7,21 @@ import { useDualNexus } from '@/components/providers/dual-nexus-provider';
 import { useX402Payment } from '@/hooks/use-x402-payment';
 import { type SUPPORTED_CHAINS_IDS, type SUPPORTED_TOKENS, NEXUS_EVENTS } from '@avail-project/nexus-core';
 
-// Chain ID to network mapping
+// Chain ID to x402 network mapping
+// Only chains supported by BOTH Nexus bridging AND x402/Meridian payments
 const CHAIN_TO_NETWORK: Record<number, string> = {
   8453: 'base',
-  10: 'optimism',
   84532: 'base-sepolia',
-  11155420: 'optimism-sepolia',
 };
 
 const CHAIN_NAMES: Record<number, string> = {
   8453: 'Base',
-  10: 'Optimism',
   84532: 'Base Sepolia',
-  11155420: 'OP Sepolia',
 };
 
-// Supported chains for Nexus bridging per network mode
-const MAINNET_BRIDGE_CHAINS = [8453, 10]; // Base, Optimism
-const TESTNET_BRIDGE_CHAINS = [84532, 11155420]; // Base Sepolia, OP Sepolia
+// Supported chains for Nexus bridging + x402 payments
+const MAINNET_BRIDGE_CHAINS = [8453]; // Base only (x402 doesn't support Optimism)
+const TESTNET_BRIDGE_CHAINS = [84532]; // Base Sepolia only
 
 type PaymentPhase = 'idle' | 'bridging' | 'paying' | 'success' | 'error';
 
@@ -85,7 +82,7 @@ export default function Home() {
   const supportedChains = isMainnet ? MAINNET_BRIDGE_CHAINS : TESTNET_BRIDGE_CHAINS;
   const isChainSupported = supportedChains.includes(chainId);
   const isUnsupportedChainError = !isChainSupported && needsBridge;
-  const supportedChainNames = isMainnet ? 'Base or Optimism' : 'Base Sepolia or OP Sepolia';
+  const supportedChainNames = isMainnet ? 'Base' : 'Base Sepolia';
 
   // Calculate how much needs to be bridged (shortfall + ~1% buffer for fees)
   const shortfall = paymentAmount - currentBalance;
