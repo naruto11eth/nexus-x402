@@ -60,9 +60,11 @@ const allTransports = {
 export const config = getDefaultConfig({
   appName: 'Nexus x402 Demo',
   projectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || 'demo-project-id',
-  // Only chains supported by both Nexus bridging AND x402 payments
-  // x402/Meridian supports: base, base-sepolia (NOT optimism)
-  chains: [base, baseSepolia],
+  // Chains supported by both Nexus bridging AND x402 payments
+  // - base, base-sepolia: native x402 support
+  // - optimism-sepolia: bypass support (custom EIP-3009 signing)
+  // - optimism mainnet: NOT supported (no bypass)
+  chains: [base, baseSepolia, optimismSepolia],
   transports: allTransports,
   ssr: true,
 });
